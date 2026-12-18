@@ -1,0 +1,1194 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  ARENA_WEATHERS,
+  CARD_BY_ID,
+  MAX_CARD_LEVEL,
+  STARTER_DECK,
+  getElementMultiplier,
+  type ArenaWeather,
+  type GameCard,
+} from './src/shared/cards.ts';
+import {
+  DEFAULT_GAME_CONFIG,
+  getEffectiveCardStats,
+  isBanCurrentlyActive,
+  normalizeTargetKey,
+  type BanRecord,
+  type CardOverride,
+  type LiveGameConfig,
+  type LiveRoomSummary,
+  type PackOverride,
+  type PlayerGrantRecord,
+} from './src/shared/moderation.ts';
+
+const PORT = Number(process.env.PORT || 3000);
+const isProd = process.env.NODE_ENV === 'production';
+const MAX_LEADER_HP = 300;
+const SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+interface LaneUnit {
+  instanceId: string;
+  cardId: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  shield: number;
+  burned: boolean;
+}
+
+interface PlayerBattleState {
+  playerId: string;
+  name: string;
+  discordUserId?: string;
+  connected: boolean;
+  leaderHp: number;
+  maxLeaderHp: number;
+  mana: number;
+  maxMana: number;
+  deck: string[];
+  hand: string[];
+  cardLevels: Record<string, number>;
+  lanes: [LaneUnit | null, LaneUnit | null, LaneUnit | null];
+}
+
+interface RoomState {
+  code: string;
+  status: 'WAITING' | 'PLAYING' | 'FINISHED';
+  weather: ArenaWeather;
+  turnNumber: number;
+  activeTurnPlayerId: string;
+  winnerId: string | null;
+  lastEvent: string;
+  players: [PlayerBattleState, PlayerBattleState | null];
+}
+
+interface ClientSession {
+  ws: WebSocket;
+  playerId: string;
+  playerName: string;
+  discordUserId: string | null;
+  roomCode: string | null;
+}
+
+interface AdminRequest extends Request {
+  adminActor?: string;
+}
+
+const rooms = new Map<string, RoomState>();
+const sessions = new Map<WebSocket, ClientSession>();
+
+// === AUTHORITATIVE SERVER LIVE MODERATION STATE ===
+let serverGameConfig: LiveGameConfig = { ...DEFAULT_GAME_CONFIG };
+let serverCardOverrides: Record<string, CardOverride> = {};
+let serverPackOverrides: Record<string, PackOverride> = {};
+const serverBans = new Map<string, BanRecord>();
+const serverGrants = new Map<string, PlayerGrantRecord>();
+let claimedPasscodeHash: { salt: string; hash: string } | null = null;
+
+function getConfiguredEnvPasscode(): string {
+  return (process.env.ADMIN_PASSCODE ?? '').trim();
+}
+
+function getAllowlistedDiscordIds(): string[] {
+  const raw = (process.env.DISCORD_ADMIN_IDS ?? '').trim();
+  if (!raw) return [];
+  return raw
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isDiscordIdAllowed(discordUserId: string | undefined | null): boolean {
+  const allowlist = getAllowlistedDiscordIds();
+  if (allowlist.length === 0) return true;
+  if (!discordUserId) return false;
+  return allowlist.includes(discordUserId.trim());
+}
+
+function scryptPasscode(passcode: string, salt: string): string {
+  return crypto.scryptSync(passcode, salt, 64).toString('hex');
+}
+
+function verifyAdminPasscode(passcode: string): boolean {
+  const trimmed = passcode.trim();
+  if (!trimmed) return false;
+
+  const envPass = getConfiguredEnvPasscode();
+  if (envPass) {
+    const a = crypto.createHash('sha256').update(trimmed).digest();
+    const b = crypto.createHash('sha256').update(envPass).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  if (claimedPasscodeHash) {
+    const candidate = Buffer.from(scryptPasscode(trimmed, claimedPasscodeHash.salt), 'hex');
+    const expected = Buffer.from(claimedPasscodeHash.hash, 'hex');
+    if (candidate.length !== expected.length) return false;
+    return crypto.timingSafeEqual(candidate, expected);
+  }
+
+  return false;
+}
+
+function signAdminToken(actor: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({ actor, exp: Date.now() + 8 * 60 * 60 * 1000 }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminToken(token: string): { actor: string } | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sigB64);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+
+  try {
+    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      actor?: string;
+      exp?: number;
+    };
+    if (!decoded.exp || Date.now() > decoded.exp) return null;
+    return { actor: decoded.actor || 'Admin' };
+  } catch {
+    return null;
+  }
+}
+
+function requireAdminAuth(req: AdminRequest, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const verified = token ? verifyAdminToken(token) : null;
+  if (!verified) {
+    res.status(401).json({ error: 'Unauthorized: valid Admin session token required.' });
+    return;
+  }
+  req.adminActor = verified.actor;
+  next();
+}
+
+function findActiveBan(name?: string | null, discordUserId?: string | null): BanRecord | null {
+  const keys: string[] = [];
+  if (name && name.trim()) keys.push(normalizeTargetKey(name));
+  if (discordUserId && discordUserId.trim()) keys.push(normalizeTargetKey(discordUserId));
+
+  for (const key of keys) {
+    const rec = serverBans.get(key);
+    if (!rec) continue;
+    if (isBanCurrentlyActive(rec)) return rec;
+    serverBans.delete(key);
+  }
+  return null;
+}
+
+function findMatchingGrants(
+  name?: string | null,
+  discordUserId?: string | null
+): PlayerGrantRecord[] {
+  const keys = new Set<string>(['all']);
+  if (name && name.trim()) keys.add(normalizeTargetKey(name));
+  if (discordUserId && discordUserId.trim()) keys.add(normalizeTargetKey(discordUserId));
+
+  const out: PlayerGrantRecord[] = [];
+  for (const grant of serverGrants.values()) {
+    if (grant.active && keys.has(grant.targetKey)) {
+      out.push(grant);
+    }
+  }
+  return out;
+}
+
+function broadcastGlobalModeration(): void {
+  const packet = JSON.stringify({
+    type: 'admin:live_update',
+    payload: {
+      gameConfig: serverGameConfig,
+      cardOverrides: serverCardOverrides,
+      packOverrides: serverPackOverrides,
+    },
+  });
+  for (const [ws] of sessions.entries()) {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(packet);
+    }
+  }
+}
+
+function pushGrantToMatchingSessions(grant: PlayerGrantRecord): void {
+  const packet = JSON.stringify({ type: 'admin:grant', payload: grant });
+  for (const [ws, sess] of sessions.entries()) {
+    if (ws.readyState !== WebSocket.OPEN) continue;
+    const matchesAll = grant.targetKey === 'all';
+    const matchesName = normalizeTargetKey(sess.playerName) === grant.targetKey;
+    const matchesDiscord =
+      Boolean(sess.discordUserId) && normalizeTargetKey(sess.discordUserId!) === grant.targetKey;
+    if (matchesAll || matchesName || matchesDiscord) {
+      ws.send(packet);
+    }
+  }
+}
+
+function removePlayerFromRoom(room: RoomState, targetPlayerId: string, reason: string): void {
+  const p0 = room.players[0];
+  const p1 = room.players[1];
+
+  if (p0.playerId === targetPlayerId) {
+    if (p1) {
+      room.status = 'FINISHED';
+      room.winnerId = p1.playerId;
+      p0.connected = false;
+      room.lastEvent = reason;
+      broadcastRoom(room);
+    }
+    rooms.delete(room.code);
+    return;
+  }
+
+  if (p1 && p1.playerId === targetPlayerId) {
+    p1.connected = false;
+    if (room.status === 'PLAYING') {
+      room.status = 'FINISHED';
+      room.winnerId = p0.playerId;
+    }
+    room.lastEvent = reason;
+    broadcastRoom(room);
+  }
+}
+
+function kickMatchingSessions(targetKey: string, reason: string, banRecord?: BanRecord): number {
+  let kicked = 0;
+  for (const [ws, sess] of sessions.entries()) {
+    const matchesName = normalizeTargetKey(sess.playerName) === targetKey;
+    const matchesDiscord =
+      Boolean(sess.discordUserId) && normalizeTargetKey(sess.discordUserId!) === targetKey;
+    const matchesId = sess.playerId === targetKey;
+
+    if (!matchesName && !matchesDiscord && !matchesId) continue;
+    kicked += 1;
+
+    if (sess.roomCode) {
+      const room = rooms.get(sess.roomCode);
+      sess.roomCode = null;
+      if (room) {
+        removePlayerFromRoom(
+          room,
+          sess.playerId,
+          `${sess.playerName} was removed by a moderator.`
+        );
+      }
+    }
+
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: banRecord ? 'admin:ban' : 'admin:kicked',
+          payload: banRecord ?? { reason },
+        })
+      );
+    }
+  }
+  return kicked;
+}
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function makeRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i += 1) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return rooms.has(code) ? makeRoomCode() : code;
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function getCardPlayCost(card: GameCard): number {
+  if (card.kind === 'Trainer') return 1;
+  if (card.stage === 'Basic') return 1;
+  if (card.stage === 'Stage 1') return card.isEX ? 3 : 2;
+  return 4;
+}
+
+function getUnlockedAbilities(card: GameCard, level: number) {
+  return card.abilities.filter((ab) => level >= ab.unlockLevel);
+}
+
+function createLaneUnit(card: GameCard, level = 1): LaneUnit {
+  const clampedLevel = Math.max(1, Math.min(MAX_CARD_LEVEL, level));
+  const stats = getEffectiveCardStats(card, clampedLevel, serverCardOverrides);
+  let startShield = 0;
+  for (const ab of getUnlockedAbilities(card, clampedLevel)) {
+    if (ab.effect === 'iron_shell') startShield += ab.value;
+  }
+  return {
+    instanceId: makeId('u'),
+    cardId: card.id,
+    level: clampedLevel,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    atk: stats.atk,
+    shield: startShield,
+    burned: false,
+  };
+}
+
+function sanitizeDeck(deckIds: unknown): string[] {
+  if (!Array.isArray(deckIds)) return [...STARTER_DECK];
+  const valid = deckIds.filter(
+    (id): id is string =>
+      typeof id === 'string' &&
+      Boolean(CARD_BY_ID[id]) &&
+      !serverCardOverrides[id]?.disabled
+  );
+  if (valid.length < 4) return [...STARTER_DECK];
+  return valid.slice(0, 8);
+}
+
+function sanitizeLevels(rawLevels: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!rawLevels || typeof rawLevels !== 'object') return out;
+  for (const [k, v] of Object.entries(rawLevels as Record<string, unknown>)) {
+    if (CARD_BY_ID[k] && typeof v === 'number' && v >= 1) {
+      out[k] = Math.min(MAX_CARD_LEVEL, Math.floor(v));
+    }
+  }
+  return out;
+}
+
+function setupInitialPlayer(
+  playerId: string,
+  name: string,
+  rawDeck: unknown,
+  rawLevels: unknown,
+  discordUserId?: string | null
+): PlayerBattleState {
+  const deck = shuffle(sanitizeDeck(rawDeck));
+  const hand = deck.splice(0, 4);
+  return {
+    playerId,
+    name: name.slice(0, 20) || 'Duelist',
+    discordUserId: discordUserId || undefined,
+    connected: true,
+    leaderHp: MAX_LEADER_HP,
+    maxLeaderHp: MAX_LEADER_HP,
+    mana: 2,
+    maxMana: 2,
+    deck,
+    hand,
+    cardLevels: sanitizeLevels(rawLevels),
+    lanes: [null, null, null],
+  };
+}
+
+function drawCard(player: PlayerBattleState): void {
+  if (player.hand.length >= 6) return;
+  if (player.deck.length === 0) {
+    player.deck = shuffle([...STARTER_DECK]);
+  }
+  const next = player.deck.shift();
+  if (next) player.hand.push(next);
+}
+
+function weatherBonus(weather: ArenaWeather, element: string): number {
+  if (weather === 'Solar Flare' && (element === 'Fire' || element === 'Plasma' || element === 'Light')) return 15;
+  if (weather === 'Monsoon Surge' && (element === 'Water' || element === 'Ice' || element === 'Lightning')) return 15;
+  if (weather === 'Eclipse Veil' && (element === 'Shadow' || element === 'Void' || element === 'Cosmic')) return 15;
+  return 0;
+}
+
+function startTurn(room: RoomState, playerId: string): void {
+  room.activeTurnPlayerId = playerId;
+  const current =
+    room.players[0].playerId === playerId ? room.players[0] : room.players[1];
+  if (!current) return;
+
+  current.maxMana = Math.min(6, Math.max(2, Math.ceil(room.turnNumber / 2) + 1));
+  current.mana = current.maxMana;
+  drawCard(current);
+
+  for (let i = 0; i < 3; i += 1) {
+    const unit = current.lanes[i];
+    if (!unit) continue;
+    const card = CARD_BY_ID[unit.cardId];
+    if (card) {
+      for (const ab of getUnlockedAbilities(card, unit.level)) {
+        if (ab.effect === 'swift_regen') {
+          unit.hp = Math.min(unit.maxHp, unit.hp + ab.value);
+        }
+      }
+    }
+    if (unit.burned) {
+      unit.hp = Math.max(10, unit.hp - 20);
+      unit.burned = false;
+    }
+  }
+}
+
+function broadcastRoom(room: RoomState): void {
+  for (const [ws, sess] of sessions.entries()) {
+    if (sess.roomCode !== room.code || ws.readyState !== WebSocket.OPEN) continue;
+
+    const p0 = room.players[0];
+    const p1 = room.players[1];
+    const isP0 = sess.playerId === p0.playerId;
+    const self = isP0 ? p0 : p1;
+    const opponent = isP0 ? p1 : p0;
+
+    ws.send(
+      JSON.stringify({
+        type: 'room:state',
+        payload: {
+          code: room.code,
+          status: room.status,
+          weather: room.weather,
+          turnNumber: room.turnNumber,
+          activeTurnPlayerId: room.activeTurnPlayerId,
+          winnerId: room.winnerId,
+          lastEvent: room.lastEvent,
+          self,
+          opponent: opponent
+            ? {
+                playerId: opponent.playerId,
+                name: opponent.name,
+                connected: opponent.connected,
+                leaderHp: opponent.leaderHp,
+                maxLeaderHp: opponent.maxLeaderHp,
+                mana: opponent.mana,
+                maxMana: opponent.maxMana,
+                handCount: opponent.hand.length,
+                lanes: opponent.lanes,
+              }
+            : null,
+        },
+      })
+    );
+  }
+}
+
+function handleBattleAction(room: RoomState, playerId: string, action: Record<string, unknown>): void {
+  if (room.status !== 'PLAYING') return;
+  const p0 = room.players[0];
+  const p1 = room.players[1];
+  if (!p1) return;
+  if (room.activeTurnPlayerId !== playerId) return;
+
+  const isP0 = p0.playerId === playerId;
+  const actor = isP0 ? p0 : p1;
+  const target = isP0 ? p1 : p0;
+
+  if (action.kind === 'PLAY_TO_LANE') {
+    const handIdx = Number(action.handIndex);
+    const laneIdx = Number(action.laneIndex);
+    if (!Number.isInteger(handIdx) || handIdx < 0 || handIdx >= actor.hand.length) return;
+    if (!Number.isInteger(laneIdx) || laneIdx < 0 || laneIdx > 2) return;
+
+    const card = CARD_BY_ID[actor.hand[handIdx]];
+    if (!card) return;
+    if (serverCardOverrides[card.id]?.disabled) {
+      room.lastEvent = `${card.name} is disabled by live Arena Rules.`;
+      broadcastRoom(room);
+      return;
+    }
+
+    const cost = getCardPlayCost(card);
+    if (actor.mana < cost) return;
+
+    if (card.kind === 'Trainer') {
+      actor.mana -= cost;
+      actor.hand.splice(handIdx, 1);
+      const friendly = actor.lanes[laneIdx];
+      const enemy = target.lanes[laneIdx];
+
+      if (card.trainerEffect === 'heal_60' && friendly) {
+        friendly.hp = Math.min(friendly.maxHp, friendly.hp + 60);
+        friendly.burned = false;
+        room.lastEvent = `${actor.name} healed ${CARD_BY_ID[friendly.cardId]?.name} (+60 HP)!`;
+      } else if (card.trainerEffect === 'shield_40' && friendly) {
+        friendly.shield += 40;
+        room.lastEvent = `${actor.name} shielded ${CARD_BY_ID[friendly.cardId]?.name} (+40 Shield)!`;
+      } else if (card.trainerEffect === 'energy_surge') {
+        actor.mana += 2;
+        room.lastEvent = `${actor.name} used Energy Surge (+2⚡)!`;
+      } else if (card.trainerEffect === 'draw_2') {
+        drawCard(actor);
+        drawCard(actor);
+        room.lastEvent = `${actor.name} drew 2 cards!`;
+      } else if (card.trainerEffect === 'revive_basic' && !friendly) {
+        const summon = CARD_BY_ID[Math.random() < 0.5 ? 'cinderlynx' : 'tidefin'];
+        actor.lanes[laneIdx] = createLaneUnit(summon, actor.cardLevels[summon.id] ?? 1);
+        room.lastEvent = `${actor.name} summoned ${summon.name} in Lane ${laneIdx + 1}!`;
+      } else if (card.trainerEffect === 'burn_30') {
+        if (enemy) {
+          enemy.hp = Math.max(0, enemy.hp - 30);
+          enemy.burned = true;
+          if (enemy.hp <= 0) target.lanes[laneIdx] = null;
+        } else {
+          target.leaderHp = Math.max(0, target.leaderHp - 30);
+        }
+        room.lastEvent = `${actor.name} blasted Lane ${laneIdx + 1} with ${card.name}!`;
+      } else {
+        actor.leaderHp = Math.min(actor.maxLeaderHp, actor.leaderHp + 25);
+        room.lastEvent = `${actor.name} used ${card.name} (+25 Leader HP).`;
+      }
+      broadcastRoom(room);
+      return;
+    }
+
+    const lvl = actor.cardLevels[card.id] ?? 1;
+    const existing = actor.lanes[laneIdx];
+    if (!existing) {
+      actor.mana -= cost;
+      actor.hand.splice(handIdx, 1);
+      actor.lanes[laneIdx] = createLaneUnit(card, lvl);
+      room.lastEvent = `${actor.name} deployed Lv.${lvl} ${card.name} in Lane ${laneIdx + 1}!`;
+      broadcastRoom(room);
+      return;
+    }
+
+    if (card.evolvesFrom && existing.cardId === card.evolvesFrom) {
+      actor.mana -= Math.max(1, cost - 1);
+      actor.hand.splice(handIdx, 1);
+      const evolved = createLaneUnit(card, lvl);
+      evolved.atk += 20;
+      evolved.shield = existing.shield + 20;
+      actor.lanes[laneIdx] = evolved;
+      room.lastEvent = `${actor.name} EVOLVED into Lv.${lvl} ${card.name}!`;
+      broadcastRoom(room);
+    }
+    return;
+  }
+
+  if (action.kind === 'CLASH') {
+    let totalLeaderDmg = 0;
+    let kos = 0;
+
+    for (let i = 0; i < 3; i += 1) {
+      const attacker = actor.lanes[i];
+      if (!attacker) continue;
+      const atkCard = CARD_BY_ID[attacker.cardId];
+      if (!atkCard) continue;
+
+      const unlockedAtk = getUnlockedAbilities(atkCard, attacker.level);
+      let dmg = attacker.atk + weatherBonus(room.weather, atkCard.element);
+      let pierce = false;
+
+      for (const ab of unlockedAtk) {
+        if (ab.effect === 'power_strike') dmg += ab.value;
+        if (ab.effect === 'berserk_fury' && attacker.hp <= attacker.maxHp / 2) dmg += ab.value;
+        if (ab.effect === 'pierce_armor') pierce = true;
+      }
+
+      const defender = target.lanes[i];
+
+      if (defender) {
+        const defCard = CARD_BY_ID[defender.cardId];
+        if (defCard) {
+          const mult = getElementMultiplier(atkCard.element, defCard.element);
+          dmg = Math.round(dmg * mult);
+
+          if (!pierce && defender.shield > 0) {
+            const absorbed = Math.min(defender.shield, dmg);
+            dmg -= absorbed;
+            defender.shield -= absorbed;
+          }
+
+          defender.hp = Math.max(0, defender.hp - dmg);
+
+          for (const ab of unlockedAtk) {
+            if (ab.effect === 'ember_burn' && defender.hp > 0) defender.burned = true;
+            if (ab.effect === 'vampiric_drain') {
+              attacker.hp = Math.min(attacker.maxHp, attacker.hp + ab.value);
+            }
+            if (ab.effect === 'shield_pulse') attacker.shield += ab.value;
+          }
+
+          for (const dab of getUnlockedAbilities(defCard, defender.level)) {
+            if (dab.effect === 'thorns_reflect' && defender.hp > 0) {
+              attacker.hp = Math.max(10, attacker.hp - dab.value);
+            }
+          }
+
+          if (defender.hp <= 0) {
+            target.lanes[i] = null;
+            kos += 1;
+          }
+        }
+      } else {
+        target.leaderHp = Math.max(0, target.leaderHp - dmg);
+        totalLeaderDmg += dmg;
+      }
+    }
+
+    if (target.leaderHp <= 0) {
+      room.status = 'FINISHED';
+      room.winnerId = actor.playerId;
+      room.lastEvent = `${actor.name} shattered the enemy Leader and won!`;
+      broadcastRoom(room);
+      return;
+    }
+
+    room.lastEvent = `${actor.name} Clashed! (${kos} KO, ${totalLeaderDmg} Leader DMG)`;
+    room.turnNumber += 1;
+    startTurn(room, target.playerId);
+    broadcastRoom(room);
+  }
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, activeRooms: rooms.size });
+  });
+
+  // Public read-only live state snapshot for initial client hydration / fallback
+  app.get('/api/live-state', (req, res) => {
+    const name = typeof req.query.name === 'string' ? req.query.name : '';
+    const discordId = typeof req.query.discordId === 'string' ? req.query.discordId : '';
+    res.json({
+      gameConfig: serverGameConfig,
+      cardOverrides: serverCardOverrides,
+      packOverrides: serverPackOverrides,
+      activeBan: findActiveBan(name, discordId),
+      grants: findMatchingGrants(name, discordId),
+    });
+  });
+
+  // === ADMIN AUTHENTICATION ROUTES ===
+  app.get('/api/admin/status', (_req, res) => {
+    res.json({
+      needsClaim: !getConfiguredEnvPasscode() && !claimedPasscodeHash,
+      hasEnvPasscode: Boolean(getConfiguredEnvPasscode()),
+      requiresDiscordId: getAllowlistedDiscordIds().length > 0,
+    });
+  });
+
+  app.post('/api/admin/claim', (req, res) => {
+    if (getConfiguredEnvPasscode() || claimedPasscodeHash) {
+      res.status(409).json({ error: 'Admin passcode is already configured. Please log in.' });
+      return;
+    }
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    const discordUserId =
+      typeof req.body?.discordUserId === 'string' ? req.body.discordUserId.trim() : '';
+
+    if (passcode.length < 6) {
+      res.status(400).json({ error: 'Admin passcode must be at least 6 characters long.' });
+      return;
+    }
+    if (!isDiscordIdAllowed(discordUserId)) {
+      res.status(403).json({ error: 'Discord ID is not on the moderator allowlist.' });
+      return;
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    claimedPasscodeHash = { salt, hash: scryptPasscode(passcode, salt) };
+    const actor = discordUserId ? `Discord:${discordUserId}` : 'Primary Admin';
+    res.json({ token: signAdminToken(actor), actor });
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    if (!getConfiguredEnvPasscode() && !claimedPasscodeHash) {
+      res.status(400).json({ error: 'No admin passcode configured yet. Claim first-run access.' });
+      return;
+    }
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+    const discordUserId =
+      typeof req.body?.discordUserId === 'string' ? req.body.discordUserId.trim() : '';
+
+    if (!verifyAdminPasscode(passcode)) {
+      res.status(401).json({ error: 'Invalid admin passcode.' });
+      return;
+    }
+    if (!isDiscordIdAllowed(discordUserId)) {
+      res.status(403).json({ error: 'Discord ID is not on the moderator allowlist.' });
+      return;
+    }
+
+    const actor = discordUserId ? `Discord:${discordUserId}` : 'Moderator';
+    res.json({ token: signAdminToken(actor), actor });
+  });
+
+  // === PROTECTED MODERATION CONTROL ROUTES ===
+  app.get('/api/admin/rooms', requireAdminAuth, (_req, res) => {
+    const list: LiveRoomSummary[] = [];
+    for (const room of rooms.values()) {
+      const players = [room.players[0], room.players[1]]
+        .filter((p): p is PlayerBattleState => Boolean(p))
+        .map((p) => ({
+          playerId: p.playerId,
+          name: p.name,
+          discordUserId: p.discordUserId,
+          leaderHp: p.leaderHp,
+          connected: p.connected,
+        }));
+      list.push({
+        code: room.code,
+        status: room.status,
+        weather: room.weather,
+        turnNumber: room.turnNumber,
+        players,
+        lastEvent: room.lastEvent,
+      });
+    }
+    res.json({ rooms: list, activeConnections: sessions.size });
+  });
+
+  app.post('/api/admin/rooms/:code/kick', requireAdminAuth, (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const playerId = typeof req.body?.playerId === 'string' ? req.body.playerId.trim() : '';
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 160)
+        : 'Kicked from PvP room by moderator.';
+
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+
+    kickMatchingSessions(playerId, reason);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/rooms/:code/close', requireAdminAuth, (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 160)
+        : 'Match room closed by moderator.';
+
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+
+    const targets = [room.players[0].playerId, room.players[1]?.playerId].filter(
+      (id): id is string => Boolean(id)
+    );
+    rooms.delete(code);
+
+    for (const [ws, sess] of sessions.entries()) {
+      if (sess.roomCode === code || targets.includes(sess.playerId)) {
+        sess.roomCode = null;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'admin:kicked', payload: { reason } }));
+        }
+      }
+    }
+
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/ban', requireAdminAuth, (req: AdminRequest, res) => {
+    const rawTarget = typeof req.body?.targetKey === 'string' ? req.body.targetKey : '';
+    const displayName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 40)
+        : rawTarget.trim().slice(0, 40) || 'Player';
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 200)
+        : 'Suspended by Arena Moderator.';
+    const expiresAt = Number(req.body?.expiresAt) > 0 ? Number(req.body.expiresAt) : 0;
+
+    if (!rawTarget.trim()) {
+      res.status(400).json({ error: 'Target player name or Discord ID is required.' });
+      return;
+    }
+
+    const targetKey = normalizeTargetKey(rawTarget);
+    const ban: BanRecord = {
+      targetKey,
+      displayName,
+      reason,
+      active: true,
+      expiresAt,
+      issuedBy: req.adminActor || 'Admin',
+    };
+    serverBans.set(targetKey, ban);
+    const kickedCount = kickMatchingSessions(targetKey, reason, ban);
+    res.json({ ok: true, ban, kickedCount });
+  });
+
+  app.post('/api/admin/unban', requireAdminAuth, (req, res) => {
+    const rawTarget = typeof req.body?.targetKey === 'string' ? req.body.targetKey : '';
+    const targetKey = normalizeTargetKey(rawTarget);
+    serverBans.delete(targetKey);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/sync', requireAdminAuth, (req, res) => {
+    const body = req.body ?? {};
+    if (body.gameConfig && typeof body.gameConfig === 'object') {
+      const cfg = body.gameConfig as Partial<LiveGameConfig>;
+      serverGameConfig = {
+        maintenanceMode: Boolean(cfg.maintenanceMode),
+        maintenanceMessage:
+          typeof cfg.maintenanceMessage === 'string' && cfg.maintenanceMessage.trim()
+            ? cfg.maintenanceMessage.slice(0, 200)
+            : DEFAULT_GAME_CONFIG.maintenanceMessage,
+        announcementText:
+          typeof cfg.announcementText === 'string' ? cfg.announcementText.slice(0, 240) : '',
+        announcementLevel:
+          cfg.announcementLevel === 'event' || cfg.announcementLevel === 'warning'
+            ? cfg.announcementLevel
+            : 'info',
+        dropRateMultiplier: Math.max(0.5, Math.min(5, Number(cfg.dropRateMultiplier) || 1)),
+        pityThresholdOverride: Math.max(
+          1,
+          Math.min(10, Math.round(Number(cfg.pityThresholdOverride) || 4))
+        ),
+      };
+    }
+
+    if (body.cardOverrides && typeof body.cardOverrides === 'object') {
+      serverCardOverrides = body.cardOverrides as Record<string, CardOverride>;
+    }
+
+    if (body.packOverrides && typeof body.packOverrides === 'object') {
+      serverPackOverrides = body.packOverrides as Record<string, PackOverride>;
+    }
+
+    if (Array.isArray(body.bans)) {
+      serverBans.clear();
+      for (const b of body.bans as BanRecord[]) {
+        if (b && b.targetKey && isBanCurrentlyActive(b)) {
+          serverBans.set(normalizeTargetKey(b.targetKey), b);
+        }
+      }
+    }
+
+    if (body.grant && typeof body.grant === 'object') {
+      const grant = body.grant as PlayerGrantRecord;
+      if (grant.grantId) {
+        serverGrants.set(grant.grantId, grant);
+        pushGrantToMatchingSessions(grant);
+      }
+    }
+
+    broadcastGlobalModeration();
+    res.json({ ok: true });
+  });
+
+  app.post('/api/discord-token', async (req, res) => {
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    const clientId = process.env.VITE_DISCORD_CLIENT_ID;
+    const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+    if (!code || !clientId || !clientSecret) {
+      res.status(400).json({ error: 'Discord OAuth is not configured on this server.' });
+      return;
+    }
+    try {
+      const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'authorization_code',
+          code,
+        }),
+      });
+      const data = await tokenRes.json();
+      res.json({ access_token: data.access_token });
+    } catch {
+      res.status(500).json({ error: 'Failed to exchange Discord token.' });
+    }
+  });
+
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(process.cwd(), 'dist');
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+    }
+  }
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    const playerId = makeId('p');
+    sessions.set(ws, {
+      ws,
+      playerId,
+      playerName: 'Duelist',
+      discordUserId: null,
+      roomCode: null,
+    });
+    ws.send(
+      JSON.stringify({
+        type: 'session:init',
+        payload: {
+          playerId,
+          gameConfig: serverGameConfig,
+          cardOverrides: serverCardOverrides,
+          packOverrides: serverPackOverrides,
+        },
+      })
+    );
+
+    ws.on('message', (raw) => {
+      const sess = sessions.get(ws);
+      if (!sess) return;
+      let msg: { type?: string; payload?: Record<string, unknown> };
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+
+      const type = msg.type;
+      const payload = msg.payload ?? {};
+
+      if (type === 'session:identify') {
+        if (typeof payload.name === 'string' && payload.name.trim()) {
+          sess.playerName = payload.name.trim().slice(0, 20);
+        }
+        if (typeof payload.discordUserId === 'string' && payload.discordUserId.trim()) {
+          sess.discordUserId = payload.discordUserId.trim();
+        }
+        const activeBan = findActiveBan(sess.playerName, sess.discordUserId);
+        if (activeBan) {
+          ws.send(JSON.stringify({ type: 'admin:ban', payload: activeBan }));
+        }
+        const grants = findMatchingGrants(sess.playerName, sess.discordUserId);
+        for (const g of grants) {
+          ws.send(JSON.stringify({ type: 'admin:grant', payload: g }));
+        }
+        return;
+      }
+
+      if (type === 'room:create') {
+        const pname = String(payload.name ?? sess.playerName ?? 'Host').slice(0, 20);
+        const pdId =
+          typeof payload.discordUserId === 'string' ? payload.discordUserId : sess.discordUserId;
+        sess.playerName = pname;
+        if (pdId) sess.discordUserId = pdId;
+
+        if (serverGameConfig.maintenanceMode) {
+          ws.send(
+            JSON.stringify({
+              type: 'room:error',
+              payload: { message: serverGameConfig.maintenanceMessage },
+            })
+          );
+          return;
+        }
+        const activeBan = findActiveBan(pname, pdId);
+        if (activeBan) {
+          ws.send(JSON.stringify({ type: 'admin:ban', payload: activeBan }));
+          ws.send(
+            JSON.stringify({
+              type: 'room:error',
+              payload: { message: `Suspended: ${activeBan.reason}` },
+            })
+          );
+          return;
+        }
+
+        const code =
+          typeof payload.requestedCode === 'string' && payload.requestedCode.trim().length >= 3
+            ? payload.requestedCode.trim().toUpperCase().slice(0, 12)
+            : makeRoomCode();
+
+        if (rooms.has(code)) {
+          const existing = rooms.get(code)!;
+          if (existing.status === 'WAITING' && !existing.players[1]) {
+            existing.players[1] = setupInitialPlayer(
+              sess.playerId,
+              pname,
+              payload.deck,
+              payload.cardLevels,
+              pdId
+            );
+            existing.status = 'PLAYING';
+            existing.turnNumber = 1;
+            existing.lastEvent = `Quick Clash started (${existing.weather})!`;
+            startTurn(existing, existing.players[0].playerId);
+            sess.roomCode = code;
+            broadcastRoom(existing);
+            return;
+          }
+        }
+
+        const p0 = setupInitialPlayer(
+          sess.playerId,
+          pname,
+          payload.deck,
+          payload.cardLevels,
+          pdId
+        );
+        const weather =
+          ARENA_WEATHERS[Math.floor(Math.random() * ARENA_WEATHERS.length)].id;
+        const room: RoomState = {
+          code,
+          status: 'WAITING',
+          weather,
+          turnNumber: 0,
+          activeTurnPlayerId: p0.playerId,
+          winnerId: null,
+          lastEvent: 'Waiting for opponent to join room...',
+          players: [p0, null],
+        };
+        rooms.set(code, room);
+        sess.roomCode = code;
+        broadcastRoom(room);
+        return;
+      }
+
+      if (type === 'room:join') {
+        const pname = String(payload.name ?? sess.playerName ?? 'Challenger').slice(0, 20);
+        const pdId =
+          typeof payload.discordUserId === 'string' ? payload.discordUserId : sess.discordUserId;
+        sess.playerName = pname;
+        if (pdId) sess.discordUserId = pdId;
+
+        if (serverGameConfig.maintenanceMode) {
+          ws.send(
+            JSON.stringify({
+              type: 'room:error',
+              payload: { message: serverGameConfig.maintenanceMessage },
+            })
+          );
+          return;
+        }
+        const activeBan = findActiveBan(pname, pdId);
+        if (activeBan) {
+          ws.send(JSON.stringify({ type: 'admin:ban', payload: activeBan }));
+          ws.send(
+            JSON.stringify({
+              type: 'room:error',
+              payload: { message: `Suspended: ${activeBan.reason}` },
+            })
+          );
+          return;
+        }
+
+        const code = String(payload.code ?? '').trim().toUpperCase();
+        const room = rooms.get(code);
+        if (!room) {
+          ws.send(JSON.stringify({ type: 'room:error', payload: { message: 'Room not found.' } }));
+          return;
+        }
+        if (room.players[1] && room.players[1].playerId !== sess.playerId) {
+          ws.send(JSON.stringify({ type: 'room:error', payload: { message: 'Room is already full.' } }));
+          return;
+        }
+        room.players[1] = setupInitialPlayer(
+          sess.playerId,
+          pname,
+          payload.deck,
+          payload.cardLevels,
+          pdId
+        );
+        room.status = 'PLAYING';
+        room.turnNumber = 1;
+        room.lastEvent = `Opponent joined (${room.weather})!`;
+        startTurn(room, room.players[0].playerId);
+        sess.roomCode = code;
+        broadcastRoom(room);
+        return;
+      }
+
+      if (type === 'battle:action' && sess.roomCode) {
+        if (serverGameConfig.maintenanceMode) return;
+        const activeBan = findActiveBan(sess.playerName, sess.discordUserId);
+        if (activeBan) return;
+        const room = rooms.get(sess.roomCode);
+        if (room) {
+          handleBattleAction(room, sess.playerId, payload);
+        }
+        return;
+      }
+
+      if (type === 'room:leave' && sess.roomCode) {
+        const room = rooms.get(sess.roomCode);
+        sess.roomCode = null;
+        if (room) {
+          if (room.players[0].playerId === sess.playerId) {
+            rooms.delete(room.code);
+          } else if (room.players[1]?.playerId === sess.playerId) {
+            room.players[1].connected = false;
+            if (room.status === 'PLAYING') {
+              room.status = 'FINISHED';
+              room.winnerId = room.players[0].playerId;
+              room.lastEvent = 'Opponent left the match.';
+            }
+            broadcastRoom(room);
+          }
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      const sess = sessions.get(ws);
+      sessions.delete(ws);
+      if (sess?.roomCode) {
+        const room = rooms.get(sess.roomCode);
+        if (room) {
+          const p0 = room.players[0];
+          const p1 = room.players[1];
+          if (p0.playerId === sess.playerId) p0.connected = false;
+          if (p1?.playerId === sess.playerId) p1.connected = false;
+          if (!p0.connected && (!p1 || !p1.connected)) {
+            rooms.delete(room.code);
+          } else {
+            if (room.status === 'PLAYING') {
+              room.status = 'FINISHED';
+              room.winnerId = p0.connected ? p0.playerId : p1?.playerId ?? null;
+              room.lastEvent = 'Opponent disconnected.';
+            }
+            broadcastRoom(room);
+          }
+        }
+      }
+    });
+  });
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Crownfall server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

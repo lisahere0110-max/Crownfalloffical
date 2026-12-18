@@ -1,0 +1,1849 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  ShieldAlert,
+  X,
+  Lock,
+  Unlock,
+  RefreshCw,
+  Ban,
+  Megaphone,
+  Sliders,
+  Gift,
+  ScrollText,
+  LogOut,
+  Users,
+  AlertTriangle,
+  CheckCircle2,
+  Search,
+  RotateCcw,
+  Coins,
+  Gem,
+  UserPlus,
+  Trash2,
+  Copy,
+} from 'lucide-react';
+import { BOOSTER_PACKS, CARD_CATALOG } from '../shared/cards';
+import {
+  AdminUserRecord,
+  AuditLogEntry,
+  BanRecord,
+  CardOverride,
+  DEFAULT_GAME_CONFIG,
+  LiveGameConfig,
+  LiveRoomSummary,
+  PackOverride,
+  PlayerGrantRecord,
+  getEffectiveCardStats,
+  normalizeTargetKey,
+} from '../shared/moderation';
+import {
+  BOOTSTRAP_OWNER_EMAIL,
+  addCloudAdminInFirestore,
+  appendAuditLogToFirestore,
+  checkIsCloudAdmin,
+  deleteCardOverrideFromFirestore,
+  deletePackOverrideFromFirestore,
+  fetchAdminDashboardLists,
+  fetchCloudAdminsList,
+  removeBanFromFirestore,
+  removeCloudAdminFromFirestore,
+  saveBanToFirestore,
+  saveCardOverrideToFirestore,
+  saveGlobalConfigToFirestore,
+  saveGrantToFirestore,
+  savePackOverrideToFirestore,
+  signInAdminWithGoogle,
+  signOutAdmin,
+} from '../lib/firebase';
+
+type AdminTab = 'rooms' | 'broadcasts' | 'balance' | 'grants';
+
+interface AdminConsoleModalProps {
+  open: boolean;
+  onClose: () => void;
+  discordUserId: string | null;
+  firebaseUser: User | null;
+  adminToken: string | null;
+  adminActor: string | null;
+  onAuthenticated: (token: string, actor: string) => void;
+  onSignOutServer: () => void;
+  gameConfig: LiveGameConfig;
+  cardOverrides: Record<string, CardOverride>;
+  packOverrides: Record<string, PackOverride>;
+  onApplyLocalModeration: (next: {
+    gameConfig?: LiveGameConfig;
+    cardOverrides?: Record<string, CardOverride>;
+    packOverrides?: Record<string, PackOverride>;
+  }) => void;
+}
+
+export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
+  open,
+  onClose,
+  discordUserId,
+  firebaseUser,
+  adminToken,
+  adminActor,
+  onAuthenticated,
+  onSignOutServer,
+  gameConfig,
+  cardOverrides,
+  packOverrides,
+  onApplyLocalModeration,
+}) => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('rooms');
+
+  // Auth Gate State
+  const [needsClaim, setNeedsClaim] = useState(false);
+  const [requiresDiscordId, setRequiresDiscordId] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [discordIdInput, setDiscordIdInput] = useState(discordUserId ?? '');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Feedback Banner
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  // Rooms & Bans
+  const [rooms, setRooms] = useState<LiveRoomSummary[]>([]);
+  const [activeConnections, setActiveConnections] = useState(0);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [banTarget, setBanTarget] = useState('');
+  const [banReason, setBanReason] = useState('');
+  const [banDuration, setBanDuration] = useState<'1h' | '24h' | '7d' | 'perm'>('24h');
+  const [bansList, setBansList] = useState<BanRecord[]>([]);
+
+  // Broadcasts & Maintenance
+  const [draftAnnouncement, setDraftAnnouncement] = useState(gameConfig.announcementText);
+  const [draftLevel, setDraftLevel] = useState(gameConfig.announcementLevel);
+  const [draftMaintMode, setDraftMaintMode] = useState(gameConfig.maintenanceMode);
+  const [draftMaintMsg, setDraftMaintMsg] = useState(gameConfig.maintenanceMessage);
+
+  // Balance & Pack Odds
+  const [draftDropMult, setDraftDropMult] = useState(gameConfig.dropRateMultiplier);
+  const [draftPity, setDraftPity] = useState(gameConfig.pityThresholdOverride);
+  const [cardSearch, setCardSearch] = useState('');
+  const [cardDrafts, setCardDrafts] = useState<Record<string, CardOverride>>({});
+  const [packDrafts, setPackDrafts] = useState<Record<string, PackOverride>>({});
+
+  // Grants & Audit Log
+  const [grantTarget, setGrantTarget] = useState('');
+  const [grantGold, setGrantGold] = useState('250');
+  const [grantShards, setGrantShards] = useState('50');
+  const [grantNote, setGrantNote] = useState('Arena Moderator Gift');
+  const [grantsList, setGrantsList] = useState<PlayerGrantRecord[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  // Cloud Admin Verification & Moderator Access List
+  const [cloudAdmin, setCloudAdmin] = useState<{
+    uid: string | null;
+    checking: boolean;
+    isAdmin: boolean;
+    isOwner: boolean;
+  }>({ uid: null, checking: false, isAdmin: false, isOwner: false });
+  const [cloudAdmins, setCloudAdmins] = useState<AdminUserRecord[]>([]);
+  const [newAdminUid, setNewAdminUid] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+
+  const isCloudAdminVerified = Boolean(
+    firebaseUser &&
+      cloudAdmin.uid === firebaseUser.uid &&
+      !cloudAdmin.checking &&
+      cloudAdmin.isAdmin
+  );
+  const isCloudOwnerVerified = Boolean(isCloudAdminVerified && cloudAdmin.isOwner);
+
+  useEffect(() => {
+    if (discordUserId && !discordIdInput) {
+      setDiscordIdInput(discordUserId);
+    }
+  }, [discordUserId, discordIdInput]);
+
+  useEffect(() => {
+    if (!open) return;
+    setDraftAnnouncement(gameConfig.announcementText);
+    setDraftLevel(gameConfig.announcementLevel);
+    setDraftMaintMode(gameConfig.maintenanceMode);
+    setDraftMaintMsg(gameConfig.maintenanceMessage);
+    setDraftDropMult(gameConfig.dropRateMultiplier);
+    setDraftPity(gameConfig.pityThresholdOverride);
+  }, [open, gameConfig]);
+
+  useEffect(() => {
+    if (!open) return;
+    fetch('/api/admin/status')
+      .then((r) => r.json())
+      .then((data) => {
+        setNeedsClaim(Boolean(data.needsClaim));
+        setRequiresDiscordId(Boolean(data.requiresDiscordId));
+      })
+      .catch(() => {});
+  }, [open]);
+
+  const showToast = (kind: 'ok' | 'err', text: string) => {
+    setStatusMsg({ kind, text });
+    setTimeout(() => {
+      setStatusMsg((curr) => (curr?.text === text ? null : curr));
+    }, 4500);
+  };
+
+  const syncWithServer = useCallback(
+    async (payload: {
+      gameConfig?: LiveGameConfig;
+      cardOverrides?: Record<string, CardOverride>;
+      packOverrides?: Record<string, PackOverride>;
+      bans?: BanRecord[];
+      grant?: PlayerGrantRecord;
+    }) => {
+      if (!adminToken) return;
+      const res = await fetch('/api/admin/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 401) {
+        onSignOutServer();
+        throw new Error('Admin session expired. Please unlock again.');
+      }
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || 'Failed to sync with game server.');
+      }
+    },
+    [adminToken, onSignOutServer]
+  );
+
+  const loadRooms = useCallback(async () => {
+    if (!adminToken) return;
+    setRoomsLoading(true);
+    try {
+      const res = await fetch('/api/admin/rooms', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (res.status === 401) {
+        onSignOutServer();
+        return;
+      }
+      const data = await res.json();
+      setRooms(Array.isArray(data.rooms) ? data.rooms : []);
+      setActiveConnections(Number(data.activeConnections || 0));
+    } catch {
+      showToast('err', 'Could not fetch live PvP rooms.');
+    } finally {
+      setRoomsLoading(false);
+    }
+  }, [adminToken, onSignOutServer]);
+
+  const loadCloudLists = useCallback(async () => {
+    if (!isCloudAdminVerified) return;
+    try {
+      const data = await fetchAdminDashboardLists();
+      setBansList(data.bans);
+      setGrantsList(data.grants);
+      setAuditLogs(data.auditLogs);
+      if (isCloudOwnerVerified) {
+        const admins = await fetchCloudAdminsList();
+        setCloudAdmins(admins);
+      }
+      if (adminToken) {
+        await syncWithServer({
+          gameConfig,
+          cardOverrides,
+          packOverrides,
+          bans: data.bans,
+        });
+      }
+    } catch (err) {
+      showToast(
+        'err',
+        err instanceof Error
+          ? err.message
+          : 'Could not read Firestore moderation lists. Check admin permissions.'
+      );
+    }
+  }, [
+    isCloudAdminVerified,
+    isCloudOwnerVerified,
+    adminToken,
+    syncWithServer,
+    gameConfig,
+    cardOverrides,
+    packOverrides,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    if (!firebaseUser) {
+      setCloudAdmin({ uid: null, checking: false, isAdmin: false, isOwner: false });
+      setCloudAdmins([]);
+      return;
+    }
+    const targetUid = firebaseUser.uid;
+    setCloudAdmin({ uid: targetUid, checking: true, isAdmin: false, isOwner: false });
+    void checkIsCloudAdmin(
+      targetUid,
+      firebaseUser.email,
+      firebaseUser.emailVerified
+    ).then((res) => {
+      if (active) {
+        setCloudAdmin({
+          uid: targetUid,
+          checking: false,
+          isAdmin: res.isAdmin,
+          isOwner: res.isOwner,
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser]);
+
+  useEffect(() => {
+    if (open && adminToken) {
+      void loadRooms();
+    }
+  }, [open, adminToken, loadRooms]);
+
+  useEffect(() => {
+    if (open && adminToken && isCloudAdminVerified) {
+      void loadCloudLists();
+    }
+  }, [open, adminToken, isCloudAdminVerified, loadCloudLists]);
+
+  const handleServerUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const endpoint = needsClaim ? '/api/admin/claim' : '/api/admin/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          passcode: passcodeInput,
+          discordUserId: discordIdInput.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAuthError(data.error || 'Authentication failed.');
+        return;
+      }
+      setPasscodeInput('');
+      setNeedsClaim(false);
+      onAuthenticated(data.token, data.actor || 'Moderator');
+    } catch {
+      setAuthError('Network error reaching Admin server.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleFirebaseSignIn = async () => {
+    try {
+      setCloudAdmin({ uid: null, checking: true, isAdmin: false, isOwner: false });
+      const user = await signInAdminWithGoogle();
+      const check = await checkIsCloudAdmin(user.uid, user.email, user.emailVerified);
+      setCloudAdmin({
+        uid: user.uid,
+        checking: false,
+        isAdmin: check.isAdmin,
+        isOwner: check.isOwner,
+      });
+      if (check.isAdmin) {
+        showToast('ok', `Cloud Admin verified (${user.email}).`);
+      } else {
+        showToast(
+          'err',
+          `${user.email} is not yet authorized for Firestore Cloud Admin. Switch to ${BOOTSTRAP_OWNER_EMAIL} or ask the owner to add UID ${user.uid}.`
+        );
+      }
+    } catch (err) {
+      setCloudAdmin({ uid: null, checking: false, isAdmin: false, isOwner: false });
+      showToast('err', err instanceof Error ? err.message : 'Google sign-in canceled.');
+    }
+  };
+
+  const persistAudit = async (action: string, target: string, details: string) => {
+    if (!isCloudAdminVerified) return;
+    try {
+      await appendAuditLogToFirestore(action, target, details);
+    } catch {
+      // Handled via main error feedback
+    }
+  };
+
+  // === ROOM & BAN ACTIONS ===
+  const handleKickPlayer = async (roomCode: string, playerId: string, playerName: string) => {
+    if (!adminToken) return;
+    try {
+      const res = await fetch(`/api/admin/rooms/${encodeURIComponent(roomCode)}/kick`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ playerId, reason: 'Removed from match by Moderator.' }),
+      });
+      if (!res.ok) throw new Error('Failed to kick player.');
+      await persistAudit('KICK_PLAYER', playerName, `Kicked from room ${roomCode}`);
+      showToast('ok', `Kicked ${playerName} from room ${roomCode}.`);
+      void loadRooms();
+      if (isCloudAdminVerified) void loadCloudLists();
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Kick failed.');
+    }
+  };
+
+  const handleCloseRoom = async (roomCode: string) => {
+    if (!adminToken) return;
+    try {
+      const res = await fetch(`/api/admin/rooms/${encodeURIComponent(roomCode)}/close`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ reason: 'Match closed by Arena Moderator.' }),
+      });
+      if (!res.ok) throw new Error('Failed to close room.');
+      await persistAudit('CLOSE_ROOM', roomCode, 'Closed live PvP room');
+      showToast('ok', `Closed PvP room ${roomCode}.`);
+      void loadRooms();
+      if (isCloudAdminVerified) void loadCloudLists();
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Close room failed.');
+    }
+  };
+
+  const handleBanSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken || !banTarget.trim()) return;
+    const now = Date.now();
+    const expiresAt =
+      banDuration === '1h'
+        ? now + 3600_000
+        : banDuration === '24h'
+          ? now + 86400_000
+          : banDuration === '7d'
+            ? now + 7 * 86400_000
+            : 0;
+    const targetKey = normalizeTargetKey(banTarget);
+    const reason = banReason.trim() || 'Suspended by Arena Moderator.';
+
+    try {
+      const res = await fetch('/api/admin/ban', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          targetKey,
+          displayName: banTarget.trim(),
+          reason,
+          expiresAt,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to ban player.');
+
+      if (isCloudAdminVerified) {
+        await saveBanToFirestore({
+          targetKey,
+          displayName: banTarget.trim(),
+          reason,
+          active: true,
+          expiresAt,
+        });
+        await persistAudit(
+          'BAN_PLAYER',
+          banTarget.trim(),
+          `Duration: ${banDuration} · Reason: ${reason}`
+        );
+        await loadCloudLists();
+      } else {
+        setBansList((prev) => [
+          {
+            targetKey,
+            displayName: banTarget.trim(),
+            reason,
+            active: true,
+            expiresAt,
+            issuedBy: adminActor || 'Admin',
+          },
+          ...prev.filter((b) => b.targetKey !== targetKey),
+        ]);
+      }
+
+      setBanTarget('');
+      setBanReason('');
+      showToast(
+        'ok',
+        `Suspended ${banTarget.trim()} (${data.kickedCount || 0} active session disconnected).`
+      );
+      void loadRooms();
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Ban failed.');
+    }
+  };
+
+  const handleUnban = async (targetKey: string, displayName: string) => {
+    if (!adminToken) return;
+    try {
+      await fetch('/api/admin/unban', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ targetKey }),
+      });
+      if (isCloudAdminVerified) {
+        await removeBanFromFirestore(targetKey);
+        await persistAudit('UNBAN_PLAYER', displayName, `Lifted ban for ${targetKey}`);
+        await loadCloudLists();
+      } else {
+        setBansList((prev) => prev.filter((b) => b.targetKey !== targetKey));
+      }
+      showToast('ok', `Lifted suspension for ${displayName}.`);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Unban failed.');
+    }
+  };
+
+  // === BROADCAST & MAINTENANCE ACTIONS ===
+  const handleSaveGlobalConfig = async (nextCfg: LiveGameConfig, actionLabel: string) => {
+    try {
+      if (isCloudAdminVerified) {
+        await saveGlobalConfigToFirestore(nextCfg);
+        await persistAudit(actionLabel, 'game_config/global', JSON.stringify(nextCfg));
+        void loadCloudLists();
+      }
+      await syncWithServer({ gameConfig: nextCfg });
+      onApplyLocalModeration({ gameConfig: nextCfg });
+      showToast('ok', 'Live game rules updated across all players.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to update game rules.');
+    }
+  };
+
+  // === CARD & PACK BALANCE ===
+  const matchingCards = useMemo(() => {
+    const q = cardSearch.trim().toLowerCase();
+    const list = q
+      ? CARD_CATALOG.filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.element.toLowerCase().includes(q) ||
+            c.id.toLowerCase().includes(q)
+        )
+      : CARD_CATALOG;
+    return list.slice(0, 24);
+  }, [cardSearch]);
+
+  const handleSaveCardOverride = async (cardId: string) => {
+    const card = CARD_CATALOG.find((c) => c.id === cardId);
+    if (!card) return;
+    const draft = cardDrafts[cardId] ??
+      cardOverrides[cardId] ?? {
+        cardId,
+        hpOverride: card.hp,
+        atkOverride: getEffectiveCardStats(card, 1).atk,
+        disabled: false,
+      };
+
+    const nextMap = { ...cardOverrides, [cardId]: draft };
+    try {
+      if (isCloudAdminVerified) {
+        await saveCardOverrideToFirestore(draft);
+        await persistAudit(
+          'TUNE_CARD',
+          card.name,
+          `HP=${draft.hpOverride}, ATK=${draft.atkOverride}, disabled=${draft.disabled}`
+        );
+        void loadCloudLists();
+      }
+      await syncWithServer({ cardOverrides: nextMap });
+      onApplyLocalModeration({ cardOverrides: nextMap });
+      showToast('ok', `Saved live stats for ${card.name}.`);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to save card tuning.');
+    }
+  };
+
+  const handleResetCardOverride = async (cardId: string) => {
+    const nextMap = { ...cardOverrides };
+    delete nextMap[cardId];
+    setCardDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[cardId];
+      return copy;
+    });
+    try {
+      if (isCloudAdminVerified) {
+        await deleteCardOverrideFromFirestore(cardId);
+        await persistAudit('RESET_CARD', cardId, 'Restored default card stats');
+        void loadCloudLists();
+      }
+      await syncWithServer({ cardOverrides: nextMap });
+      onApplyLocalModeration({ cardOverrides: nextMap });
+      showToast('ok', `Restored default stats for ${cardId}.`);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Reset failed.');
+    }
+  };
+
+  const handleSavePackOverride = async (packId: string) => {
+    const pack = BOOSTER_PACKS.find((p) => p.id === packId);
+    if (!pack) return;
+    const draft = packDrafts[packId] ??
+      packOverrides[packId] ?? {
+        packId,
+        costOverride: pack.cost,
+        dropRateBoost: 0,
+        disabled: false,
+      };
+    const nextMap = { ...packOverrides, [packId]: draft };
+    try {
+      if (isCloudAdminVerified) {
+        await savePackOverrideToFirestore(draft);
+        await persistAudit(
+          'TUNE_PACK',
+          pack.name,
+          `Cost=${draft.costOverride}G, Boost=+${Math.round(draft.dropRateBoost * 100)}%, Disabled=${draft.disabled}`
+        );
+        void loadCloudLists();
+      }
+      await syncWithServer({ packOverrides: nextMap });
+      onApplyLocalModeration({ packOverrides: nextMap });
+      showToast('ok', `Updated ${pack.name} pricing & odds.`);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to update pack.');
+    }
+  };
+
+  const handleResetPackOverride = async (packId: string) => {
+    const nextMap = { ...packOverrides };
+    delete nextMap[packId];
+    setPackDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[packId];
+      return copy;
+    });
+    try {
+      if (isCloudAdminVerified) {
+        await deletePackOverrideFromFirestore(packId);
+        await persistAudit('RESET_PACK', packId, 'Restored default pack settings');
+        void loadCloudLists();
+      }
+      await syncWithServer({ packOverrides: nextMap });
+      onApplyLocalModeration({ packOverrides: nextMap });
+      showToast('ok', `Restored default settings for ${packId}.`);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Reset failed.');
+    }
+  };
+
+  // === GRANTS ===
+  const handleSendGrant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken || !grantTarget.trim()) return;
+    const goldVal = Math.max(0, Math.min(50000, Math.round(Number(grantGold) || 0)));
+    const shardsVal = Math.max(0, Math.min(50000, Math.round(Number(grantShards) || 0)));
+    if (goldVal === 0 && shardsVal === 0) {
+      showToast('err', 'Enter Gold or Shards greater than 0.');
+      return;
+    }
+
+    const targetKey = normalizeTargetKey(grantTarget);
+    const localRecord: PlayerGrantRecord = {
+      grantId: `grant_${targetKey}`,
+      targetKey,
+      targetName: grantTarget.trim(),
+      gold: goldVal,
+      shards: shardsVal,
+      note: grantNote.trim() || 'Arena Moderator Gift',
+      active: true,
+      issuedBy: firebaseUser?.email || adminActor || 'Admin',
+      createdAtMs: Date.now(),
+    };
+
+    try {
+      let finalRecord = localRecord;
+      if (isCloudAdminVerified) {
+        finalRecord = await saveGrantToFirestore(
+          grantTarget.trim(),
+          goldVal,
+          shardsVal,
+          grantNote
+        );
+        await persistAudit(
+          'GRANT_CURRENCY',
+          grantTarget.trim(),
+          `+${goldVal} Gold, +${shardsVal} Shards (${grantNote})`
+        );
+        await loadCloudLists();
+      } else {
+        setGrantsList((prev) => [
+          localRecord,
+          ...prev.filter((g) => g.grantId !== localRecord.grantId),
+        ]);
+      }
+
+      await syncWithServer({ grant: finalRecord });
+      setGrantTarget('');
+      showToast(
+        'ok',
+        `Issued +${goldVal}G & +${shardsVal} Shards to ${finalRecord.targetName}.`
+      );
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to send grant.');
+    }
+  };
+
+  const handleAddCloudAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isCloudOwnerVerified || !newAdminUid.trim() || !newAdminEmail.trim()) return;
+    try {
+      await addCloudAdminInFirestore(newAdminUid.trim(), newAdminEmail.trim());
+      await persistAudit('ADD_CLOUD_ADMIN', newAdminEmail.trim(), `UID: ${newAdminUid.trim()}`);
+      setNewAdminUid('');
+      setNewAdminEmail('');
+      await loadCloudLists();
+      showToast('ok', 'Added Cloud Moderator account.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to add moderator.');
+    }
+  };
+
+  const handleRemoveCloudAdmin = async (uid: string, email: string) => {
+    if (!isCloudOwnerVerified) return;
+    try {
+      await removeCloudAdminFromFirestore(uid);
+      await persistAudit('REMOVE_CLOUD_ADMIN', email, `Removed UID: ${uid}`);
+      await loadCloudLists();
+      showToast('ok', `Removed Cloud Moderator (${email}).`);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to remove moderator.');
+    }
+  };
+
+  if (!open) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Crownfall Moderation and Game Control Console"
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-5 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-5xl rounded-2xl bg-[#111723] border border-amber-400/35 shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Console Header */}
+        <div className="px-4 sm:px-6 py-3.5 border-b border-white/10 bg-[#0C111B] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+              <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2
+                style={{ fontFamily: 'var(--font-display)' }}
+                className="text-base sm:text-lg font-bold text-white truncate"
+              >
+                Crownfall Moderation &amp; Live Ops
+              </h2>
+              <p className="text-[11px] text-slate-400 truncate">
+                {adminToken
+                  ? `Unlocked (${adminActor}) · Cloud: ${
+                      firebaseUser ? firebaseUser.email : 'Local Session Only'
+                    }`
+                  : 'Restricted Game Control Console'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {adminToken && (
+              <>
+                {isCloudAdminVerified ? (
+                  <button
+                    type="button"
+                    onClick={() => void signOutAdmin()}
+                    className="min-h-[38px] px-3 rounded-xl bg-[#182133] border border-emerald-400/35 text-emerald-200 text-xs font-semibold hover:bg-[#1E2A40] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    title="Sign out of Firebase Cloud Admin"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                    <span className="hidden sm:inline">Cloud Linked</span>
+                  </button>
+                ) : firebaseUser ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleFirebaseSignIn()}
+                    className="min-h-[38px] px-3 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 whitespace-nowrap cursor-pointer"
+                  >
+                    Switch Google Account
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleFirebaseSignIn()}
+                    className="min-h-[38px] px-3 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold hover:bg-sky-400 whitespace-nowrap cursor-pointer"
+                  >
+                    Link Google Cloud
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onSignOutServer}
+                  aria-label="Lock Admin Console"
+                  className="min-h-[38px] px-3 rounded-xl bg-[#182133] border border-white/10 text-slate-300 hover:text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Lock</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Admin Console"
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-[#182133] text-white inline-flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Auth Gate OR Console Tabs */}
+        {!adminToken ? (
+          <form onSubmit={handleServerUnlock} className="p-6 sm:p-8 max-w-md mx-auto w-full space-y-5">
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 mx-auto">
+                <Lock className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <h3
+                style={{ fontFamily: 'var(--font-display)' }}
+                className="text-xl font-bold text-white"
+              >
+                {needsClaim ? 'Claim Primary Admin Passcode' : 'Unlock Moderator Console'}
+              </h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {needsClaim
+                  ? 'No ADMIN_PASSCODE env secret is set yet. Create a passcode (6+ chars) to claim moderator control for this server session.'
+                  : 'Enter your server Admin Passcode and Discord ID (if allowlisted) to manage live rooms, bans, broadcasts, and card tuning.'}
+              </p>
+            </div>
+
+            {authError && (
+              <div className="rounded-xl bg-rose-950/70 border border-rose-400/40 px-3.5 py-2.5 text-xs text-rose-200">
+                {authError}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="admin-passcode-input"
+                  className="block text-xs font-semibold text-slate-300 mb-1.5"
+                >
+                  {needsClaim ? 'Create Admin Passcode (min 6 chars)' : 'Admin Passcode'}
+                </label>
+                <input
+                  id="admin-passcode-input"
+                  type="password"
+                  required
+                  minLength={needsClaim ? 6 : 1}
+                  value={passcodeInput}
+                  onChange={(e) => setPasscodeInput(e.target.value)}
+                  placeholder="Enter secret passcode..."
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1019] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-discord-input"
+                  className="block text-xs font-semibold text-slate-300 mb-1.5"
+                >
+                  Discord User ID {requiresDiscordId ? '(Required by Allowlist)' : '(Optional)'}
+                </label>
+                <input
+                  id="admin-discord-input"
+                  type="text"
+                  required={requiresDiscordId}
+                  value={discordIdInput}
+                  onChange={(e) => setDiscordIdInput(e.target.value)}
+                  placeholder="e.g. 123456789012345678"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1019] border border-white/15 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="min-h-[48px] w-full rounded-xl bg-amber-500 text-slate-950 text-sm font-bold hover:bg-amber-400 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Unlock className="w-4 h-4" aria-hidden="true" />
+              <span>{authBusy ? 'Verifying...' : needsClaim ? 'Set Passcode & Unlock' : 'Unlock Console'}</span>
+            </button>
+
+            <div className="pt-3 border-t border-white/10 text-center space-y-2">
+              <p className="text-[11px] text-slate-400">
+                Optional: Sign in with Google now to persist bans, rules &amp; audit logs in Firebase Firestore.
+              </p>
+              {firebaseUser ? (
+                <p className="text-xs text-emerald-300 font-semibold">
+                  Google Cloud Connected: {firebaseUser.email}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleFirebaseSignIn()}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#192235] border border-sky-400/35 text-sky-200 text-xs font-semibold hover:bg-[#212D46] cursor-pointer"
+                >
+                  Sign in with Google (Firebase Cloud)
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <>
+            {/* Cloud Sign-In / Authorization Reminder */}
+            {!firebaseUser ? (
+              <div className="px-4 sm:px-6 py-2.5 bg-sky-950/50 border-b border-sky-400/25 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-200">
+                <span>
+                  Live WebSocket controls are active. Link your verified Admin Google account ({BOOTSTRAP_OWNER_EMAIL}) to persist changes to Firebase Cloud &amp; view Audit Logs.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleFirebaseSignIn()}
+                  className="min-h-[34px] px-3 rounded-lg bg-sky-500 text-slate-950 font-bold hover:bg-sky-400 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Link Google Account
+                </button>
+              </div>
+            ) : !cloudAdmin.checking && !isCloudAdminVerified ? (
+              <div className="px-4 sm:px-6 py-3 bg-amber-950/60 border-b border-amber-400/35 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-semibold">
+                    Signed in as {firebaseUser.email}, which is not yet authorized for Firebase Cloud Admin.
+                  </p>
+                  <p className="text-[11px] text-amber-200/85 font-mono truncate">
+                    Your UID: {firebaseUser.uid} · Switch to {BOOTSTRAP_OWNER_EMAIL} or ask the owner to authorize this UID.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(firebaseUser.uid).catch(() => {});
+                      showToast('ok', 'Copied your Google UID.');
+                    }}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-[#1A2438] border border-white/15 text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Copy UID</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleFirebaseSignIn()}
+                    className="min-h-[34px] px-3 rounded-lg bg-amber-500 text-slate-950 font-bold hover:bg-amber-400 whitespace-nowrap cursor-pointer"
+                  >
+                    Switch Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void signOutAdmin()}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-[#1A2438] text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Status Toast */}
+            {statusMsg && (
+              <div
+                className={`px-4 sm:px-6 py-2 text-xs font-semibold border-b ${
+                  statusMsg.kind === 'ok'
+                    ? 'bg-emerald-950/70 border-emerald-400/30 text-emerald-200'
+                    : 'bg-rose-950/70 border-rose-400/30 text-rose-200'
+                }`}
+              >
+                {statusMsg.text}
+              </div>
+            )}
+
+            {/* 4 Console Tabs */}
+            <div className="px-4 sm:px-6 pt-3 border-b border-white/10 bg-[#0E1420] flex items-center gap-2 overflow-x-auto">
+              {(
+                [
+                  { id: 'rooms', label: 'Rooms & Bans', icon: Users },
+                  { id: 'broadcasts', label: 'Broadcasts', icon: Megaphone },
+                  { id: 'balance', label: 'Card & Pack Tuning', icon: Sliders },
+                  { id: 'grants', label: 'Grants & Audit Log', icon: Gift },
+                ] as const
+              ).map((t) => {
+                const Icon = t.icon;
+                const active = activeTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveTab(t.id)}
+                    className={`min-h-[42px] px-3.5 rounded-t-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#161F31] text-amber-300 border-amber-400'
+                        : 'text-slate-400 border-transparent hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tab Content Body */}
+            <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
+              {/* === TAB 1: ROOMS & BANS === */}
+              {activeTab === 'rooms' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  {/* Live PvP Monitor */}
+                  <div className="lg:col-span-7 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-white">
+                          Live PvP Rooms ({rooms.length})
+                        </h3>
+                        <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                          Connected Arena Sockets: {activeConnections}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void loadRooms()}
+                        disabled={roomsLoading}
+                        className="min-h-[38px] px-3 rounded-xl bg-[#1A2438] border border-white/10 text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${roomsLoading ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>Refresh</span>
+                      </button>
+                    </div>
+
+                    {rooms.length === 0 ? (
+                      <div className="rounded-xl bg-[#0C111B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                        No active PvP rooms running right now.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {rooms.map((r) => (
+                          <div
+                            key={r.code}
+                            className="rounded-xl bg-[#0C111B] border border-white/10 p-3.5 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-xs">
+                                <span className="font-mono font-bold text-amber-300 text-sm">
+                                  {r.code}
+                                </span>{' '}
+                                <span className="text-slate-400">
+                                  · {r.status} · Turn {r.turnNumber} · {r.weather}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void handleCloseRoom(r.code)}
+                                className="min-h-[34px] px-2.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] font-semibold hover:bg-rose-500/30 cursor-pointer"
+                              >
+                                Close Room
+                              </button>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              {r.players.map((p) => (
+                                <div
+                                  key={p.playerId}
+                                  className="flex items-center justify-between gap-2 rounded-lg bg-[#151D2E] px-3 py-2 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <span className="font-semibold text-white">{p.name}</span>{' '}
+                                    <span className="font-mono tabular-nums text-[11px] text-emerald-300">
+                                      ({p.leaderHp} HP)
+                                    </span>
+                                    {p.discordUserId && (
+                                      <span className="ml-2 font-mono text-[10px] text-slate-400">
+                                        ID: {p.discordUserId}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleKickPlayer(r.code, p.playerId, p.name)}
+                                    className="min-h-[32px] px-2.5 rounded-lg bg-[#232E45] text-rose-300 hover:bg-rose-500 hover:text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                                  >
+                                    Kick
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Ban Form + Active Bans */}
+                  <div className="lg:col-span-5 space-y-4">
+                    <form
+                      onSubmit={handleBanSubmit}
+                      className="rounded-xl bg-[#0C111B] border border-rose-400/30 p-4 space-y-3"
+                    >
+                      <h3 className="text-sm font-bold text-white inline-flex items-center gap-1.5">
+                        <Ban className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                        <span>Suspend or Ban Player</span>
+                      </h3>
+
+                      <input
+                        type="text"
+                        required
+                        value={banTarget}
+                        onChange={(e) => setBanTarget(e.target.value)}
+                        placeholder="Player Name or Discord User ID..."
+                        className="w-full min-h-[42px] px-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-400"
+                      />
+
+                      <input
+                        type="text"
+                        value={banReason}
+                        onChange={(e) => setBanReason(e.target.value)}
+                        placeholder="Reason (e.g. Match disruption)..."
+                        className="w-full min-h-[42px] px-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-400"
+                      />
+
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {(
+                          [
+                            { id: '1h', label: '1 Hour' },
+                            { id: '24h', label: '24 Hrs' },
+                            { id: '7d', label: '7 Days' },
+                            { id: 'perm', label: 'Perm' },
+                          ] as const
+                        ).map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => setBanDuration(d.id)}
+                            className={`min-h-[36px] rounded-lg text-[11px] font-semibold cursor-pointer ${
+                              banDuration === d.id
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-[#151D2E] text-slate-300 border border-white/10'
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="min-h-[44px] w-full rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-500 cursor-pointer"
+                      >
+                        Apply Suspension &amp; Disconnect
+                      </button>
+                    </form>
+
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold text-slate-300">
+                        Active Suspensions ({bansList.length})
+                      </h4>
+                      {bansList.length === 0 ? (
+                        <p className="text-xs text-slate-500">No suspended players.</p>
+                      ) : (
+                        <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                          {bansList.map((b) => (
+                            <div
+                              key={b.targetKey}
+                              className="rounded-xl bg-[#0C111B] border border-white/10 p-3 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-bold text-white truncate">{b.displayName}</p>
+                                <p className="text-[11px] text-rose-300 truncate">{b.reason}</p>
+                                <p className="text-[10px] text-slate-400 font-mono tabular-nums">
+                                  {b.expiresAt === 0
+                                    ? 'Permanent'
+                                    : `Until ${new Date(b.expiresAt).toLocaleString()}`}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void handleUnban(b.targetKey, b.displayName)}
+                                className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold hover:bg-emerald-500/30 shrink-0 cursor-pointer"
+                              >
+                                Unban
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* === TAB 2: BROADCASTS & MAINTENANCE === */}
+              {activeTab === 'broadcasts' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="rounded-xl bg-[#0C111B] border border-white/10 p-4 sm:p-5 space-y-4">
+                    <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
+                      <Megaphone className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                      <span>Global Announcement Banner</span>
+                    </h3>
+
+                    <textarea
+                      rows={3}
+                      maxLength={240}
+                      value={draftAnnouncement}
+                      onChange={(e) => setDraftAnnouncement(e.target.value)}
+                      placeholder="Broadcast live tournament news, double EX events, or patch notes..."
+                      className="w-full p-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                    />
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['info', 'event', 'warning'] as const).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setDraftLevel(lvl)}
+                          className={`min-h-[38px] rounded-xl text-xs font-semibold capitalize cursor-pointer ${
+                            draftLevel === lvl
+                              ? lvl === 'warning'
+                                ? 'bg-rose-500 text-white'
+                                : lvl === 'event'
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : 'bg-sky-500 text-slate-950'
+                              : 'bg-[#151D2E] text-slate-300 border border-white/10'
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSaveGlobalConfig(
+                            {
+                              ...gameConfig,
+                              announcementText: draftAnnouncement.trim(),
+                              announcementLevel: draftLevel,
+                            },
+                            'PUBLISH_ANNOUNCEMENT'
+                          )
+                        }
+                        className="flex-1 min-h-[44px] rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
+                      >
+                        Publish Banner
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftAnnouncement('');
+                          void handleSaveGlobalConfig(
+                            { ...gameConfig, announcementText: '' },
+                            'CLEAR_ANNOUNCEMENT'
+                          );
+                        }}
+                        className="min-h-[44px] px-4 rounded-xl bg-[#1A2438] text-slate-300 text-xs font-semibold hover:text-white cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#0C111B] border border-amber-400/25 p-4 sm:p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                        <span>Maintenance Mode Lock</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setDraftMaintMode((m) => !m)}
+                        className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold cursor-pointer ${
+                          draftMaintMode
+                            ? 'bg-rose-500 text-white'
+                            : 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200'
+                        }`}
+                      >
+                        {draftMaintMode ? 'LOCKED (MAINTENANCE ON)' : 'LIVE (OPEN)'}
+                      </button>
+                    </div>
+
+                    <p className="text-xs text-slate-400">
+                      When locked, players see the maintenance screen and PvP creation/duels are paused while Admin Console access stays open.
+                    </p>
+
+                    <textarea
+                      rows={3}
+                      maxLength={200}
+                      value={draftMaintMsg}
+                      onChange={(e) => setDraftMaintMsg(e.target.value)}
+                      placeholder={DEFAULT_GAME_CONFIG.maintenanceMessage}
+                      className="w-full p-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleSaveGlobalConfig(
+                          {
+                            ...gameConfig,
+                            maintenanceMode: draftMaintMode,
+                            maintenanceMessage:
+                              draftMaintMsg.trim() || DEFAULT_GAME_CONFIG.maintenanceMessage,
+                          },
+                          draftMaintMode ? 'ENABLE_MAINTENANCE' : 'DISABLE_MAINTENANCE'
+                        )
+                      }
+                      className="min-h-[44px] w-full rounded-xl bg-[#1D283E] border border-amber-400/40 text-amber-200 text-xs font-bold hover:bg-[#263450] cursor-pointer"
+                    >
+                      Save Maintenance Lock State
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* === TAB 3: LIVE CARD & PACK TUNING === */}
+              {activeTab === 'balance' && (
+                <div className="space-y-6">
+                  {/* Global Odds & Pity */}
+                  <div className="rounded-xl bg-[#0C111B] border border-white/10 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white">
+                        Global Booster Drop Multiplier &amp; Pity Threshold
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSaveGlobalConfig(
+                            {
+                              ...gameConfig,
+                              dropRateMultiplier: draftDropMult,
+                              pityThresholdOverride: draftPity,
+                            },
+                            'TUNE_GLOBAL_ODDS'
+                          )
+                        }
+                        className="min-h-[38px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
+                      >
+                        Apply Global Odds
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                      <label className="space-y-1.5">
+                        <div className="flex justify-between text-slate-300">
+                          <span>EX / Chase Drop Multiplier</span>
+                          <span className="font-mono tabular-nums font-bold text-amber-300">
+                            {draftDropMult.toFixed(1)}×
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={5}
+                          step={0.5}
+                          value={draftDropMult}
+                          onChange={(e) => setDraftDropMult(Number(e.target.value))}
+                          className="w-full accent-amber-400"
+                        />
+                      </label>
+
+                      <label className="space-y-1.5">
+                        <div className="flex justify-between text-slate-300">
+                          <span>Pity Guarantee Packs</span>
+                          <span className="font-mono tabular-nums font-bold text-sky-300">
+                            {draftPity} packs
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={1}
+                          max={10}
+                          step={1}
+                          value={draftPity}
+                          onChange={(e) => setDraftPity(Number(e.target.value))}
+                          className="w-full accent-sky-400"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* 8 Packs Cost & Boost Editor */}
+                  <div className="space-y-2.5">
+                    <h3 className="text-sm font-bold text-white">8 Booster Packs Pricing &amp; Boost</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {BOOSTER_PACKS.map((pack) => {
+                        const ov = packDrafts[pack.id] ??
+                          packOverrides[pack.id] ?? {
+                            packId: pack.id,
+                            costOverride: pack.cost,
+                            dropRateBoost: 0,
+                            disabled: false,
+                          };
+                        const hasSaved = Boolean(packOverrides[pack.id]);
+                        return (
+                          <div
+                            key={pack.id}
+                            className="rounded-xl bg-[#0C111B] border border-white/10 p-3 space-y-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-white truncate">{pack.name}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPackDrafts((p) => ({
+                                    ...p,
+                                    [pack.id]: { ...ov, disabled: !ov.disabled },
+                                  }))
+                                }
+                                className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer ${
+                                  ov.disabled
+                                    ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
+                                    : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35'
+                                }`}
+                              >
+                                {ov.disabled ? 'DISABLED' : 'ENABLED'}
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <label className="space-y-1">
+                                <span className="text-[10px] text-slate-400">Gold Cost</span>
+                                <input
+                                  type="number"
+                                  min={10}
+                                  max={5000}
+                                  value={ov.costOverride}
+                                  onChange={(e) =>
+                                    setPackDrafts((p) => ({
+                                      ...p,
+                                      [pack.id]: {
+                                        ...ov,
+                                        costOverride: Number(e.target.value) || pack.cost,
+                                      },
+                                    }))
+                                  }
+                                  className="w-full min-h-[36px] px-2.5 rounded-lg bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="text-[10px] text-slate-400">Extra Chase %</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={Math.round(ov.dropRateBoost * 100)}
+                                  onChange={(e) =>
+                                    setPackDrafts((p) => ({
+                                      ...p,
+                                      [pack.id]: {
+                                        ...ov,
+                                        dropRateBoost: Math.max(
+                                          0,
+                                          Math.min(1, (Number(e.target.value) || 0) / 100)
+                                        ),
+                                      },
+                                    }))
+                                  }
+                                  className="w-full min-h-[36px] px-2.5 rounded-lg bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                                />
+                              </label>
+                            </div>
+
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void handleSavePackOverride(pack.id)}
+                                className="flex-1 min-h-[34px] rounded-lg bg-amber-500 text-slate-950 font-bold hover:bg-amber-400 cursor-pointer"
+                              >
+                                Save
+                              </button>
+                              {hasSaved && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleResetPackOverride(pack.id)}
+                                  aria-label={`Reset ${pack.name}`}
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-[#1B2538] text-slate-300 hover:text-white inline-flex items-center cursor-pointer"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 217 Cards Live Balance Editor */}
+                  <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white">
+                        Live Card Balance &amp; Ban List ({Object.keys(cardOverrides).length} tuned)
+                      </h3>
+                      <div className="relative sm:w-72">
+                        <Search
+                          className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          type="search"
+                          value={cardSearch}
+                          onChange={(e) => setCardSearch(e.target.value)}
+                          placeholder="Search 217 cards..."
+                          className="w-full min-h-[38px] pl-9 pr-3 rounded-xl bg-[#0C111B] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {matchingCards.map((card) => {
+                        const baseStats = getEffectiveCardStats(card, 1);
+                        const ov = cardDrafts[card.id] ??
+                          cardOverrides[card.id] ?? {
+                            cardId: card.id,
+                            hpOverride: baseStats.hp,
+                            atkOverride: baseStats.atk,
+                            disabled: false,
+                          };
+                        const hasSaved = Boolean(cardOverrides[card.id]);
+                        return (
+                          <div
+                            key={card.id}
+                            className="rounded-xl bg-[#0C111B] border border-white/10 p-3 space-y-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-bold text-white truncate">{card.name}</p>
+                                <p className="text-[10px] text-slate-400">
+                                  {card.element} · {card.rarity}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCardDrafts((p) => ({
+                                    ...p,
+                                    [card.id]: { ...ov, disabled: !ov.disabled },
+                                  }))
+                                }
+                                className={`px-2 py-1 rounded text-[10px] font-bold shrink-0 cursor-pointer ${
+                                  ov.disabled
+                                    ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
+                                    : 'bg-[#172133] text-slate-300 border border-white/10'
+                                }`}
+                              >
+                                {ov.disabled ? 'BANNED' : 'ACTIVE'}
+                              </button>
+                            </div>
+
+                            {card.kind === 'Creature' && (
+                              <div className="grid grid-cols-2 gap-2">
+                                <label className="space-y-0.5">
+                                  <span className="text-[10px] text-slate-400">Lv.1 HP</span>
+                                  <input
+                                    type="number"
+                                    min={10}
+                                    max={9999}
+                                    value={ov.hpOverride}
+                                    onChange={(e) =>
+                                      setCardDrafts((p) => ({
+                                        ...p,
+                                        [card.id]: {
+                                          ...ov,
+                                          hpOverride: Number(e.target.value) || baseStats.hp,
+                                        },
+                                      }))
+                                    }
+                                    className="w-full min-h-[34px] px-2 rounded-lg bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                                  />
+                                </label>
+                                <label className="space-y-0.5">
+                                  <span className="text-[10px] text-slate-400">Lv.1 ATK</span>
+                                  <input
+                                    type="number"
+                                    min={5}
+                                    max={9999}
+                                    value={ov.atkOverride}
+                                    onChange={(e) =>
+                                      setCardDrafts((p) => ({
+                                        ...p,
+                                        [card.id]: {
+                                          ...ov,
+                                          atkOverride: Number(e.target.value) || baseStats.atk,
+                                        },
+                                      }))
+                                    }
+                                    className="w-full min-h-[34px] px-2 rounded-lg bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                                  />
+                                </label>
+                              </div>
+                            )}
+
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveCardOverride(card.id)}
+                                className="flex-1 min-h-[32px] rounded-lg bg-amber-500 text-slate-950 font-bold hover:bg-amber-400 cursor-pointer"
+                              >
+                                Save
+                              </button>
+                              {hasSaved && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleResetCardOverride(card.id)}
+                                  aria-label={`Reset ${card.name}`}
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-[#1B2538] text-slate-300 hover:text-white inline-flex items-center cursor-pointer"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* === TAB 4: GRANTS & AUDIT LOG === */}
+              {activeTab === 'grants' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <div className="lg:col-span-5 space-y-4">
+                    <form
+                      onSubmit={handleSendGrant}
+                      className="rounded-xl bg-[#0C111B] border border-amber-400/30 p-4 space-y-3"
+                    >
+                      <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
+                        <Gift className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                        <span>Grant Gold &amp; Crown Shards</span>
+                      </h3>
+
+                      <input
+                        type="text"
+                        required
+                        value={grantTarget}
+                        onChange={(e) => setGrantTarget(e.target.value)}
+                        placeholder="Player Name, Discord ID, or ALL..."
+                        className="w-full min-h-[42px] px-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                      />
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <label className="space-y-1 text-xs">
+                          <span className="text-amber-300 font-semibold inline-flex items-center gap-1">
+                            <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                            Gold
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={50000}
+                            value={grantGold}
+                            onChange={(e) => setGrantGold(e.target.value)}
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                          />
+                        </label>
+                        <label className="space-y-1 text-xs">
+                          <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
+                            <Gem className="w-3.5 h-3.5" aria-hidden="true" />
+                            Shards
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={50000}
+                            value={grantShards}
+                            onChange={(e) => setGrantShards(e.target.value)}
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                          />
+                        </label>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={grantNote}
+                        onChange={(e) => setGrantNote(e.target.value)}
+                        placeholder="Gift note shown to player..."
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500"
+                      />
+
+                      <button
+                        type="submit"
+                        className="min-h-[44px] w-full rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
+                      >
+                        Send Live Gift
+                      </button>
+                    </form>
+
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold text-slate-300">
+                        Active Rewards ({grantsList.length})
+                      </h4>
+                      {grantsList.slice(0, 6).map((g) => (
+                        <div
+                          key={g.grantId}
+                          className="rounded-xl bg-[#0C111B] border border-white/10 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-white truncate">{g.targetName}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{g.note}</p>
+                          </div>
+                          <span className="font-mono tabular-nums text-amber-300 font-bold shrink-0">
+                            +{g.gold}G · +{g.shards}S
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Audit Log & Cloud Moderators */}
+                  <div className="lg:col-span-7 space-y-5">
+                    {isCloudOwnerVerified && (
+                      <div className="rounded-xl bg-[#0C111B] border border-sky-400/30 p-4 space-y-3">
+                        <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
+                          <UserPlus className="w-4 h-4 text-sky-400" aria-hidden="true" />
+                          <span>Authorized Cloud Moderators</span>
+                        </h3>
+                        <form
+                          onSubmit={handleAddCloudAdmin}
+                          className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+                        >
+                          <input
+                            type="text"
+                            required
+                            value={newAdminUid}
+                            onChange={(e) => setNewAdminUid(e.target.value)}
+                            placeholder="Google UID (e.g. RDxNOu...)"
+                            className="sm:col-span-5 min-h-[38px] px-3 rounded-xl bg-[#151D2E] border border-white/15 font-mono text-xs text-white placeholder:text-slate-500"
+                          />
+                          <input
+                            type="email"
+                            required
+                            value={newAdminEmail}
+                            onChange={(e) => setNewAdminEmail(e.target.value)}
+                            placeholder="Moderator Gmail..."
+                            className="sm:col-span-4 min-h-[38px] px-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500"
+                          />
+                          <button
+                            type="submit"
+                            className="sm:col-span-3 min-h-[38px] rounded-xl bg-sky-500 text-slate-950 text-xs font-bold hover:bg-sky-400 cursor-pointer"
+                          >
+                            Add Admin
+                          </button>
+                        </form>
+                        {cloudAdmins.length > 0 && (
+                          <div className="space-y-1.5">
+                            {cloudAdmins.map((adm) => (
+                              <div
+                                key={adm.uid}
+                                className="flex items-center justify-between gap-2 rounded-lg bg-[#151D2E] px-3 py-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-white truncate">{adm.email}</p>
+                                  <p className="font-mono text-[10px] text-slate-400 truncate">
+                                    {adm.uid}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRemoveCloudAdmin(adm.uid, adm.email)}
+                                  aria-label={`Remove ${adm.email}`}
+                                  className="min-h-[32px] min-w-[32px] rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
+                        <ScrollText className="w-4 h-4 text-sky-400" aria-hidden="true" />
+                        <span>Moderation Audit Log</span>
+                      </h3>
+                      {isCloudAdminVerified && (
+                        <button
+                          type="button"
+                          onClick={() => void loadCloudLists()}
+                          className="min-h-[34px] px-3 rounded-lg bg-[#1A2438] text-xs text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Refresh</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {!isCloudAdminVerified ? (
+                      <div className="rounded-xl bg-[#0C111B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                        Sign in with an authorized Cloud Admin Google account ({BOOTSTRAP_OWNER_EMAIL}) to view persistent cloud Audit Logs.
+                      </div>
+                    ) : auditLogs.length === 0 ? (
+                      <div className="rounded-xl bg-[#0C111B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                        No audit log entries recorded yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+                        {auditLogs.map((log) => (
+                          <div
+                            key={log.id}
+                            className="rounded-xl bg-[#0C111B] border border-white/10 p-3 text-xs space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-amber-300">{log.action}</span>
+                              <span className="font-mono tabular-nums text-[10px] text-slate-400">
+                                {new Date(log.createdAtMs).toLocaleString()}
+                              </span>
+                            </div>
+                            <p className="text-slate-200">
+                              <span className="text-slate-400">Target:</span> {log.target}
+                            </p>
+                            <p className="text-[11px] text-slate-400 break-words">{log.details}</p>
+                            <p className="text-[10px] text-sky-300">By {log.actorEmail}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

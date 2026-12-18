@@ -1,0 +1,305 @@
+{
+  "entities": {
+    "GameConfig": {
+      "title": "GameConfig",
+      "description": "Global live-ops moderation configuration, broadcast banner, maintenance lock, and global pack tuning.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": {
+          "type": "boolean",
+          "description": "Whether gameplay is paused for maintenance."
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Notice shown to players during maintenance."
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Active global announcement banner text."
+        },
+        "announcementLevel": {
+          "type": "string",
+          "enum": ["info", "event", "warning"],
+          "description": "Visual severity of the global banner."
+        },
+        "dropRateMultiplier": {
+          "type": "number",
+          "description": "Global chase/EX pull multiplier (0.5 to 5.0)."
+        },
+        "pityThresholdOverride": {
+          "type": "number",
+          "description": "Override for guaranteed EX pity threshold (1 to 10)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who updated the config."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "maintenanceMode",
+        "maintenanceMessage",
+        "announcementText",
+        "announcementLevel",
+        "dropRateMultiplier",
+        "pityThresholdOverride",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "CardOverride": {
+      "title": "CardOverride",
+      "description": "Per-card balance override for HP, ATK, or ranked ban state.",
+      "type": "object",
+      "properties": {
+        "cardId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hpOverride": {
+          "type": "number"
+        },
+        "atkOverride": {
+          "type": "number"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["cardId", "hpOverride", "atkOverride", "disabled", "updatedBy", "updatedAt"]
+    },
+    "PackOverride": {
+      "title": "PackOverride",
+      "description": "Per-pack economy override for Gold cost and drop-rate boost.",
+      "type": "object",
+      "properties": {
+        "packId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "costOverride": {
+          "type": "number"
+        },
+        "dropRateBoost": {
+          "type": "number"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["packId", "costOverride", "dropRateBoost", "disabled", "updatedBy", "updatedAt"]
+    },
+    "BannedPlayer": {
+      "title": "BannedPlayer",
+      "description": "Moderation ban record keyed by normalized target ID.",
+      "type": "object",
+      "properties": {
+        "targetKey": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "number"
+        },
+        "issuedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "targetKey",
+        "displayName",
+        "reason",
+        "active",
+        "expiresAt",
+        "issuedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerGrant": {
+      "title": "PlayerGrant",
+      "description": "Admin-issued Gold and Crown Shard reward gift targeted to a player.",
+      "type": "object",
+      "properties": {
+        "grantId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetKey": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "targetName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "gold": {
+          "type": "number"
+        },
+        "shards": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "issuedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "grantId",
+        "targetKey",
+        "targetName",
+        "gold",
+        "shards",
+        "note",
+        "active",
+        "issuedBy",
+        "createdAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable moderation audit trail entry.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["action", "actorEmail", "actorUid", "target", "details", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized moderator account record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "addedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/game_config/{configId}": {
+      "schema": { "$ref": "#/entities/GameConfig" },
+      "description": "Global moderation settings, broadcast banner, and maintenance lock."
+    },
+    "/card_overrides/{cardId}": {
+      "schema": { "$ref": "#/entities/CardOverride" },
+      "description": "Live card stat and disable overrides."
+    },
+    "/pack_overrides/{packId}": {
+      "schema": { "$ref": "#/entities/PackOverride" },
+      "description": "Live pack cost and drop-rate overrides."
+    },
+    "/banned_players/{banId}": {
+      "schema": { "$ref": "#/entities/BannedPlayer" },
+      "description": "Player ban registry."
+    },
+    "/player_grants/{grantId}": {
+      "schema": { "$ref": "#/entities/PlayerGrant" },
+      "description": "Gold and Crown Shard grants issued by moderators."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only moderation action history."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Registered admin user documents."
+    }
+  }
+}

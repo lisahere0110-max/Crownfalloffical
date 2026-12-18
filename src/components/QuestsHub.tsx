@@ -1,0 +1,226 @@
+import React, { useState } from 'react';
+import { Award, CheckCircle2, Coins, Gem, ShieldCheck } from 'lucide-react';
+import {
+  BOT_CHALLENGERS,
+  QUEST_LIST,
+  getDuelistRank,
+} from '../shared/cards';
+import { PlayerSave } from '../lib/storage';
+import { soundFx } from '../lib/audio';
+
+interface QuestsHubProps {
+  save: PlayerSave;
+  onClaimQuest: (questId: string, gold: number, shards: number) => void;
+  onRenamePlayer: (nextName: string) => void;
+}
+
+export const QuestsHub: React.FC<QuestsHubProps> = ({
+  save,
+  onClaimQuest,
+  onRenamePlayer,
+}) => {
+  const [nameInput, setNameInput] = useState(save.playerName);
+  const rank = getDuelistRank(save.xp);
+  const xpPct = rank.level >= 5 ? 100 : Math.min(100, Math.round((save.xp / rank.nextXp) * 100));
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Duelist Rank & Profile Card */}
+      <div className="rounded-2xl bg-[#151C2A] border border-white/10 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div className="lg:col-span-7 space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-amber-400">
+            <Award className="w-4 h-4" aria-hidden="true" />
+            <span>
+              Rank Level {rank.level} · {rank.title}
+            </span>
+          </div>
+
+          <h1
+            style={{ fontFamily: 'var(--font-display)' }}
+            className="text-2xl sm:text-3xl font-bold text-white"
+          >
+            {save.playerName}
+          </h1>
+
+          <div className="space-y-1.5 max-w-md">
+            <div className="flex justify-between text-xs font-mono tabular-nums text-slate-300">
+              <span>XP {save.xp}</span>
+              <span>{rank.level >= 5 ? 'MAX RANK' : `Next: ${rank.nextXp} XP`}</span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-black/50 overflow-hidden">
+              <div
+                className="h-full bg-amber-400 transition-all duration-300"
+                style={{ width: `${xpPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-6 pt-2 text-xs">
+            <div>
+              <span className="text-slate-400">Wins</span>
+              <p className="font-mono tabular-nums text-base font-bold text-emerald-300">
+                {save.wins}
+              </p>
+            </div>
+            <div>
+              <span className="text-slate-400">Packs Opened</span>
+              <p className="font-mono tabular-nums text-base font-bold text-amber-300">
+                {save.packsOpened}
+              </p>
+            </div>
+            <div>
+              <span className="text-slate-400">Crown Shards</span>
+              <p className="font-mono tabular-nums text-base font-bold text-sky-300">
+                {save.shards}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Rename Duelist */}
+        <div className="lg:col-span-5 rounded-xl bg-[#0E131D] border border-white/10 p-4 space-y-2.5">
+          <label
+            htmlFor="duelist-name-input"
+            className="block text-xs font-semibold text-slate-200"
+          >
+            PvP &amp; Discord Display Name
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="duelist-name-input"
+              type="text"
+              value={nameInput}
+              maxLength={18}
+              onChange={(e) => setNameInput(e.target.value)}
+              className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#151C2A] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-400"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (nameInput.trim()) {
+                  soundFx.playCardTap();
+                  onRenamePlayer(nameInput.trim());
+                }
+              }}
+              className="min-h-[42px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Quests Section */}
+      <div className="space-y-3">
+        <h2
+          style={{ fontFamily: 'var(--font-display)' }}
+          className="text-xl font-bold text-white"
+        >
+          Duelist Quests
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {QUEST_LIST.map((q) => {
+            const current = save[q.statKey];
+            const progress = Math.min(q.goal, current);
+            const pct = Math.round((progress / q.goal) * 100);
+            const claimed = save.claimedQuests.includes(q.id);
+            const ready = current >= q.goal && !claimed;
+
+            return (
+              <div
+                key={q.id}
+                className="rounded-2xl bg-[#151C2A] border border-white/10 p-4 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-white">{q.title}</h3>
+                    <span className="font-mono tabular-nums text-xs text-slate-300">
+                      {progress}/{q.goal}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400">{q.description}</p>
+                  <div className="w-full h-2 rounded-full bg-black/50 overflow-hidden">
+                    <div
+                      className="h-full bg-sky-400 transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
+                  <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+                    <span className="text-amber-300 inline-flex items-center gap-1">
+                      <Coins className="w-3.5 h-3.5" aria-hidden="true" />+{q.rewardGold}
+                    </span>
+                    <span className="text-sky-300 inline-flex items-center gap-1">
+                      <Gem className="w-3.5 h-3.5" aria-hidden="true" />+{q.rewardShards}
+                    </span>
+                  </div>
+
+                  {claimed ? (
+                    <span className="text-xs font-semibold text-emerald-300 inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                      Claimed
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!ready}
+                      onClick={() => {
+                        soundFx.playVictory();
+                        onClaimQuest(q.id, q.rewardGold, q.rewardShards);
+                      }}
+                      className="min-h-[40px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      {ready ? 'Claim Reward' : 'In Progress'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Arena Boss Trophies */}
+      <div className="space-y-3">
+        <h2
+          style={{ fontFamily: 'var(--font-display)' }}
+          className="text-xl font-bold text-white"
+        >
+          Arena Challenger Trophies
+        </h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {BOT_CHALLENGERS.map((bot) => {
+            const cleared = save.defeatedBosses.includes(bot.id);
+            return (
+              <div
+                key={bot.id}
+                className={`rounded-2xl border p-4 flex items-center gap-3 ${
+                  cleared
+                    ? 'bg-[#142322] border-emerald-400/40'
+                    : 'bg-[#151C2A] border-white/10 opacity-75'
+                }`}
+              >
+                <ShieldCheck
+                  className={`w-7 h-7 shrink-0 ${
+                    cleared ? 'text-emerald-400' : 'text-slate-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-white truncate">{bot.name}</p>
+                  <p className="text-xs text-slate-400">
+                    {cleared ? 'Defeated' : `${bot.difficulty} Challenger`}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

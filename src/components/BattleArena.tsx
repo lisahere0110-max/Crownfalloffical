@@ -1,0 +1,1565 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Swords,
+  Shield,
+  Zap,
+  Users,
+  Trophy,
+  Copy,
+  Check,
+  Sparkles,
+  LogOut,
+  Flame,
+  CloudLightning,
+  CheckCircle2,
+  Heart,
+  BookOpen,
+  X,
+} from 'lucide-react';
+import {
+  ALL_ELEMENTS,
+  ARENA_WEATHERS,
+  BOT_CHALLENGERS,
+  BotChallenger,
+  CARD_BY_ID,
+  ELEMENT_MATRIX,
+  MAX_CARD_LEVEL,
+  STARTER_DECK,
+  getElementMultiplier,
+  type ArenaWeather,
+  type CombatElement,
+  type GameCard,
+} from '../shared/cards';
+import { type CardOverride, getEffectiveCardStats } from '../shared/moderation';
+import { EnergyBadge } from './TradingCard';
+import { soundFx } from '../lib/audio';
+
+const MAX_LEADER_HP = 300;
+
+interface LaneUnit {
+  instanceId: string;
+  cardId: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  shield: number;
+  burned: boolean;
+}
+
+interface PlayerBattleState {
+  playerId: string;
+  name: string;
+  connected: boolean;
+  leaderHp: number;
+  maxLeaderHp: number;
+  mana: number;
+  maxMana: number;
+  deck: string[];
+  hand: string[];
+  cardLevels: Record<string, number>;
+  lanes: [LaneUnit | null, LaneUnit | null, LaneUnit | null];
+}
+
+interface OpponentView {
+  playerId: string;
+  name: string;
+  connected: boolean;
+  leaderHp: number;
+  maxLeaderHp: number;
+  mana: number;
+  maxMana: number;
+  handCount: number;
+  lanes: [LaneUnit | null, LaneUnit | null, LaneUnit | null];
+}
+
+interface RoomView {
+  code: string;
+  status: 'WAITING' | 'PLAYING' | 'FINISHED';
+  weather?: ArenaWeather;
+  turnNumber: number;
+  activeTurnPlayerId: string;
+  winnerId: string | null;
+  lastEvent: string;
+  self: PlayerBattleState;
+  opponent: OpponentView | null;
+}
+
+interface BattleArenaProps {
+  playerName: string;
+  deck: string[];
+  cardLevels: Record<string, number>;
+  cardOverrides: Record<string, CardOverride>;
+  defeatedBosses: string[];
+  discordInstanceId: string | null;
+  discordUserId: string | null;
+  onMatchFinished: (won: boolean, rewardGold: number, challengerId?: string) => void;
+  onTrackEvolution: () => void;
+  onTrackWeaknessHit: () => void;
+  onGoToPacks: () => void;
+}
+
+function makeLocalId(prefix: string): string {
+  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function shuffleArr<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function getCardPlayCost(card: GameCard): number {
+  if (card.kind === 'Trainer') return 1;
+  if (card.stage === 'Basic') return 1;
+  if (card.stage === 'Stage 1') return card.isEX ? 3 : 2;
+  return 4;
+}
+
+function getUnlockedAbilities(card: GameCard, level: number) {
+  return card.abilities.filter((ab) => level >= ab.unlockLevel);
+}
+
+function makeLaneUnit(
+  card: GameCard,
+  level = 1,
+  cardOverrides?: Record<string, CardOverride>
+): LaneUnit {
+  const clamped = Math.max(1, Math.min(MAX_CARD_LEVEL, level));
+  const stats = getEffectiveCardStats(card, clamped, cardOverrides);
+  let startShield = 0;
+  for (const ab of getUnlockedAbilities(card, clamped)) {
+    if (ab.effect === 'iron_shell') startShield += ab.value;
+  }
+  return {
+    instanceId: makeLocalId('u'),
+    cardId: card.id,
+    level: clamped,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    atk: stats.atk,
+    shield: startShield,
+    burned: false,
+  };
+}
+
+function weatherBonus(weather: ArenaWeather, element: string): number {
+  if (weather === 'Solar Flare' && (element === 'Fire' || element === 'Plasma' || element === 'Light')) return 15;
+  if (weather === 'Monsoon Surge' && (element === 'Water' || element === 'Ice' || element === 'Lightning')) return 15;
+  if (weather === 'Eclipse Veil' && (element === 'Shadow' || element === 'Void' || element === 'Cosmic')) return 15;
+  return 0;
+}
+
+function drawIntoPlayer(p: PlayerBattleState): void {
+  if (p.hand.length >= 6) return;
+  if (p.deck.length === 0) {
+    p.deck = shuffleArr([...STARTER_DECK]);
+  }
+  const next = p.deck.shift();
+  if (next) p.hand.push(next);
+}
+
+function initPlayer(
+  id: string,
+  name: string,
+  deckIds: string[],
+  cardLevels: Record<string, number>
+): PlayerBattleState {
+  const deck = shuffleArr(deckIds);
+  const hand = deck.splice(0, 4);
+  return {
+    playerId: id,
+    name,
+    connected: true,
+    leaderHp: MAX_LEADER_HP,
+    maxLeaderHp: MAX_LEADER_HP,
+    mana: 2,
+    maxMana: 2,
+    deck,
+    hand,
+    cardLevels: { ...cardLevels },
+    lanes: [null, null, null],
+  };
+}
+
+const ArenaLaneCard: React.FC<{
+  unit: LaneUnit | null;
+  isOpponent?: boolean;
+  isLunging?: boolean;
+  isHit?: boolean;
+  popupText?: string | null;
+  targetMode?: 'deploy' | 'evolve' | 'trainer' | null;
+  onClick?: () => void;
+}> = ({
+  unit,
+  isOpponent = false,
+  isLunging = false,
+  isHit = false,
+  popupText = null,
+  targetMode = null,
+  onClick,
+}) => {
+  if (!unit) {
+    const borderClass =
+      targetMode === 'deploy'
+        ? 'border-amber-400 bg-amber-500/15 text-amber-200 ring-1 ring-amber-400'
+        : targetMode === 'trainer'
+          ? 'border-sky-400 bg-sky-500/15 text-sky-200'
+          : 'border-white/10 bg-[#0D1320]/65 text-slate-500';
+
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={!onClick}
+        className={`relative w-full aspect-[5/6] rounded-2xl border border-dashed ${borderClass} p-2 flex flex-col items-center justify-center text-center transition-all ${
+          onClick ? 'cursor-pointer active:scale-[0.97]' : 'cursor-default'
+        }`}
+      >
+        <span className="text-[11px] font-semibold">
+          {targetMode === 'deploy'
+            ? 'Tap to Deploy'
+            : targetMode === 'trainer'
+              ? 'Tap to Cast'
+              : isOpponent
+                ? 'Open'
+                : 'Empty Lane'}
+        </span>
+      </button>
+    );
+  }
+
+  const card = CARD_BY_ID[unit.cardId];
+  if (!card) return null;
+  const hpPct = Math.max(0, Math.min(100, (unit.hp / unit.maxHp) * 100));
+  const hpColor = hpPct > 50 ? 'bg-emerald-400' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-500';
+  const elMeta = card.element !== 'Star' ? ELEMENT_MATRIX[card.element as CombatElement] : null;
+
+  const ringClass =
+    targetMode === 'evolve'
+      ? 'border-emerald-400 ring-2 ring-emerald-400'
+      : targetMode === 'trainer'
+        ? 'border-sky-400 ring-2 ring-sky-400'
+        : card.isEX
+          ? 'border-amber-400/75'
+          : 'border-white/20';
+
+  const lungeTransform = isLunging
+    ? isOpponent
+      ? 'translate-y-2 scale-105'
+      : '-translate-y-2 scale-105'
+    : isHit
+      ? 'translate-x-1 scale-95'
+      : '';
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!onClick}
+      className={`relative w-full aspect-[5/6] rounded-2xl border-2 ${ringClass} overflow-hidden bg-[#0C121F] flex flex-col justify-between text-left transition-transform duration-150 ${lungeTransform} ${
+        onClick ? 'cursor-pointer active:scale-[0.97]' : 'cursor-default'
+      }`}
+    >
+      {/* Card Art */}
+      <div className="absolute inset-0 z-0 bg-[#0C121F]">
+        {card.imageUrl ? (
+          <>
+            <img
+              src={card.imageUrl}
+              alt={card.name}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+            {elMeta && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 bg-gradient-to-tr ${elMeta.badgeBg} opacity-25 mix-blend-color`}
+              />
+            )}
+          </>
+        ) : (
+          <div
+            className={`w-full h-full bg-gradient-to-br ${
+              elMeta ? elMeta.badgeBg : 'from-[#1C2845] to-[#0B101D]'
+            } opacity-35 flex items-center justify-center`}
+          >
+            <EnergyBadge type={card.element} size="md" />
+          </div>
+        )}
+      </div>
+
+      {/* Floating Damage / Buff Popup */}
+      {popupText && (
+        <span className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-lg bg-rose-600 text-white font-mono tabular-nums text-[11px] font-bold shadow-lg whitespace-nowrap">
+          {popupText}
+        </span>
+      )}
+
+      {/* Top Strip: Name, Level & Element */}
+      <div className="relative z-10 px-2 pt-1.5 pb-3 bg-gradient-to-b from-black/85 via-black/55 to-transparent flex items-start justify-between gap-1">
+        <div className="min-w-0">
+          <p className="text-[10px] sm:text-xs font-bold text-white truncate drop-shadow">
+            {card.name}
+          </p>
+          <p className="font-mono tabular-nums text-[9px] text-amber-300 font-semibold">
+            Lv.{unit.level}
+          </p>
+        </div>
+        <EnergyBadge type={card.element} size="xs" />
+      </div>
+
+      {/* Bottom Stats Strip: ATK / HP Bar / Shield */}
+      <div className="relative z-10 px-2 pt-4 pb-1.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent space-y-1">
+        {(targetMode === 'evolve' || targetMode === 'trainer') && (
+          <p
+            className={`text-[9.5px] font-bold text-center ${
+              targetMode === 'evolve' ? 'text-emerald-300' : 'text-sky-300'
+            }`}
+          >
+            {targetMode === 'evolve' ? 'TAP TO EVOLVE' : 'TAP TO CAST'}
+          </p>
+        )}
+
+        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+          <span className="font-bold text-amber-300">{unit.atk} ATK</span>
+          <div className="flex items-center gap-1">
+            {unit.burned && <Flame className="w-3 h-3 text-orange-400" aria-hidden="true" />}
+            {unit.shield > 0 && (
+              <span className="text-sky-300 font-bold inline-flex items-center">
+                <Shield className="w-2.5 h-2.5 mr-0.5" aria-hidden="true" />
+                {unit.shield}
+              </span>
+            )}
+            <span className="font-bold text-white">{unit.hp}</span>
+          </div>
+        </div>
+
+        <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+          <div
+            className={`h-full ${hpColor} transition-all duration-300`}
+            style={{ width: `${hpPct}%` }}
+          />
+        </div>
+      </div>
+    </button>
+  );
+};
+
+export const BattleArena: React.FC<BattleArenaProps> = ({
+  playerName,
+  deck,
+  cardLevels,
+  cardOverrides,
+  defeatedBosses,
+  discordInstanceId,
+  discordUserId,
+  onMatchFinished,
+  onTrackEvolution,
+  onTrackWeaknessHit,
+  onGoToPacks,
+}) => {
+  const [mode, setMode] = useState<'LOBBY' | 'BOT' | 'PVP'>('LOBBY');
+  const [activeBot, setActiveBot] = useState<BotChallenger>(BOT_CHALLENGERS[0]);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [pvpError, setPvpError] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const [roomView, setRoomView] = useState<RoomView | null>(null);
+  const [selectedHandIdx, setSelectedHandIdx] = useState<number | null>(null);
+  const [isClashing, setIsClashing] = useState(false);
+  const [lungingLane, setLungingLane] = useState<{ side: 'self' | 'opp'; idx: number } | null>(
+    null
+  );
+  const [hitLane, setHitLane] = useState<{ side: 'self' | 'opp'; idx: number } | null>(null);
+  const [lanePopups, setLanePopups] = useState<Record<string, string>>({});
+  const [showMatchRules, setShowMatchRules] = useState(false);
+  const [lookupEl, setLookupEl] = useState<CombatElement>('Fire');
+  const [matchStats, setMatchStats] = useState({ damageDealt: 0, kos: 0, weaknessHits: 0 });
+
+  const botFullRef = useRef<PlayerBattleState | null>(null);
+  const rewardClaimedRef = useRef(false);
+  const wsRef = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    return () => {
+      wsRef.current?.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (roomView?.status === 'FINISHED' && !rewardClaimedRef.current) {
+      rewardClaimedRef.current = true;
+      const won = roomView.winnerId === roomView.self.playerId;
+      if (won) soundFx.playVictory();
+      const reward = won ? (mode === 'BOT' ? activeBot.rewardGold : 150) : 50;
+      onMatchFinished(won, reward, mode === 'BOT' && won ? activeBot.id : undefined);
+    }
+  }, [roomView, mode, activeBot, onMatchFinished]);
+
+  const flashPopup = (key: string, text: string) => {
+    setLanePopups((prev) => ({ ...prev, [key]: text }));
+    setTimeout(() => {
+      setLanePopups((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }, 750);
+  };
+
+  // === START SOLO VS CHALLENGER ===
+  const startBotMatch = (challenger: BotChallenger) => {
+    rewardClaimedRef.current = false;
+    setActiveBot(challenger);
+    setSelectedHandIdx(null);
+    setIsClashing(false);
+    setMatchStats({ damageDealt: 0, kos: 0, weaknessHits: 0 });
+
+    const botLvl = challenger.difficulty === 'Boss' ? 3 : challenger.difficulty === 'Hard' ? 2 : 1;
+    const botLevels: Record<string, number> = {};
+    for (const cid of challenger.deck) botLevels[cid] = botLvl;
+
+    const self = initPlayer('local-player', playerName, deck, cardLevels);
+    const bot = initPlayer('bot-ai', challenger.name, challenger.deck, botLevels);
+    botFullRef.current = bot;
+
+    const weather = ARENA_WEATHERS[Math.floor(Math.random() * ARENA_WEATHERS.length)].id;
+
+    setMode('BOT');
+    setRoomView({
+      code: 'SOLO',
+      status: 'PLAYING',
+      weather,
+      turnNumber: 1,
+      activeTurnPlayerId: 'local-player',
+      winnerId: null,
+      lastEvent: `Tap a card below, place it in a lane, then hit CLASH!`,
+      self,
+      opponent: {
+        playerId: bot.playerId,
+        name: bot.name,
+        connected: true,
+        leaderHp: bot.leaderHp,
+        maxLeaderHp: bot.maxLeaderHp,
+        mana: bot.mana,
+        maxMana: bot.maxMana,
+        handCount: bot.hand.length,
+        lanes: bot.lanes,
+      },
+    });
+  };
+
+  // === ANIMATED SOLO CLASH + BOT RESPONSE ===
+  const handleSoloClash = async () => {
+    if (!roomView || isClashing || roomView.status !== 'PLAYING') return;
+    const bot = botFullRef.current;
+    if (!bot) return;
+
+    setIsClashing(true);
+    setSelectedHandIdx(null);
+
+    const weather = roomView.weather ?? 'Standard';
+    const workingSelf: PlayerBattleState = structuredClone(roomView.self);
+    const workingBot: PlayerBattleState = structuredClone(bot);
+
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    // 1. Player's 3 Lanes strike left-to-right
+    for (let i = 0; i < 3; i += 1) {
+      const attacker = workingSelf.lanes[i];
+      if (!attacker) continue;
+      const atkCard = CARD_BY_ID[attacker.cardId];
+      if (!atkCard) continue;
+
+      setLungingLane({ side: 'self', idx: i });
+      const unlockedAtk = getUnlockedAbilities(atkCard, attacker.level);
+      let dmg = attacker.atk + weatherBonus(weather, atkCard.element);
+      let pierce = false;
+
+      for (const ab of unlockedAtk) {
+        if (ab.effect === 'power_strike') dmg += ab.value;
+        if (ab.effect === 'berserk_fury' && attacker.hp <= attacker.maxHp / 2) dmg += ab.value;
+        if (ab.effect === 'pierce_armor') pierce = true;
+      }
+
+      const defender = workingBot.lanes[i];
+
+      if (defender) {
+        const defCard = CARD_BY_ID[defender.cardId];
+        const mult = defCard ? getElementMultiplier(atkCard.element, defCard.element) : 1;
+        const isWeak = mult > 1;
+        dmg = Math.round(dmg * mult);
+        if (isWeak) {
+          onTrackWeaknessHit();
+        }
+        if (!pierce && defender.shield > 0) {
+          const abs = Math.min(defender.shield, dmg);
+          dmg -= abs;
+          defender.shield -= abs;
+        }
+        defender.hp = Math.max(0, defender.hp - dmg);
+
+        for (const ab of unlockedAtk) {
+          if (ab.effect === 'ember_burn' && defender.hp > 0) defender.burned = true;
+          if (ab.effect === 'vampiric_drain') {
+            attacker.hp = Math.min(attacker.maxHp, attacker.hp + ab.value);
+          }
+          if (ab.effect === 'shield_pulse') attacker.shield += ab.value;
+        }
+
+        if (defCard && defender.hp > 0) {
+          for (const dab of getUnlockedAbilities(defCard, defender.level)) {
+            if (dab.effect === 'thorns_reflect') {
+              attacker.hp = Math.max(10, attacker.hp - dab.value);
+            }
+          }
+        }
+
+        soundFx.playHit(isWeak);
+        setHitLane({ side: 'opp', idx: i });
+        flashPopup(
+          `opp-${i}`,
+          mult > 1 ? `-${dmg} ×2!` : mult < 1 ? `-${dmg} ×0.5` : `-${dmg}`
+        );
+        const koed = defender.hp <= 0;
+        if (koed) {
+          workingBot.lanes[i] = null;
+        }
+        setMatchStats((s) => ({
+          damageDealt: s.damageDealt + dmg,
+          kos: s.kos + (koed ? 1 : 0),
+          weaknessHits: s.weaknessHits + (isWeak ? 1 : 0),
+        }));
+      } else {
+        workingBot.leaderHp = Math.max(0, workingBot.leaderHp - dmg);
+        for (const ab of unlockedAtk) {
+          if (ab.effect === 'vampiric_drain') {
+            attacker.hp = Math.min(attacker.maxHp, attacker.hp + ab.value);
+          }
+          if (ab.effect === 'shield_pulse') attacker.shield += ab.value;
+        }
+        soundFx.playHit(false);
+        flashPopup(`opp-leader`, `-${dmg} DIRECT!`);
+        setMatchStats((s) => ({ ...s, damageDealt: s.damageDealt + dmg }));
+      }
+
+      setRoomView((prev) =>
+        prev
+          ? {
+              ...prev,
+              self: structuredClone(workingSelf),
+              opponent: {
+                ...prev.opponent!,
+                leaderHp: workingBot.leaderHp,
+                lanes: structuredClone(workingBot.lanes),
+              },
+            }
+          : null
+      );
+
+      await sleep(280);
+      setLungingLane(null);
+      setHitLane(null);
+
+      if (workingBot.leaderHp <= 0) {
+        botFullRef.current = workingBot;
+        setRoomView((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'FINISHED',
+                winnerId: workingSelf.playerId,
+                lastEvent: `Victory! You defeated ${workingBot.name}!`,
+              }
+            : null
+        );
+        setIsClashing(false);
+        return;
+      }
+    }
+
+    // 2. Bot's Turn: refill Mana, draw, trigger start-of-turn Regen/Burn, deploy, then Clash
+    const nextTurn = roomView.turnNumber + 1;
+    workingBot.maxMana = Math.min(6, Math.ceil(nextTurn / 2) + 1);
+    workingBot.mana = workingBot.maxMana;
+    drawIntoPlayer(workingBot);
+
+    for (let i = 0; i < 3; i += 1) {
+      const u = workingBot.lanes[i];
+      if (!u) continue;
+      const c = CARD_BY_ID[u.cardId];
+      if (c) {
+        for (const ab of getUnlockedAbilities(c, u.level)) {
+          if (ab.effect === 'swift_regen') u.hp = Math.min(u.maxHp, u.hp + ab.value);
+        }
+      }
+      if (u.burned) {
+        u.hp = Math.max(10, u.hp - 20);
+        u.burned = false;
+      }
+    }
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      let played = false;
+      for (let hi = 0; hi < workingBot.hand.length; hi += 1) {
+        const card = CARD_BY_ID[workingBot.hand[hi]];
+        if (!card || card.kind !== 'Creature') continue;
+        const cost = getCardPlayCost(card);
+        const lvl = workingBot.cardLevels[card.id] ?? 1;
+
+        if (card.evolvesFrom) {
+          const evoLane = workingBot.lanes.findIndex((u) => u?.cardId === card.evolvesFrom);
+          if (evoLane !== -1 && workingBot.mana >= Math.max(1, cost - 1)) {
+            workingBot.mana -= Math.max(1, cost - 1);
+            workingBot.hand.splice(hi, 1);
+            const evoUnit = makeLaneUnit(card, lvl, cardOverrides);
+            evoUnit.atk += 20;
+            evoUnit.shield += 20;
+            workingBot.lanes[evoLane] = evoUnit;
+            played = true;
+            break;
+          }
+        }
+
+        if (workingBot.mana >= cost) {
+          const emptyLanes = [0, 1, 2].filter((idx) => !workingBot.lanes[idx]);
+          if (emptyLanes.length > 0) {
+            const bestLane =
+              emptyLanes.find((idx) => {
+                const pUnit = workingSelf.lanes[idx];
+                const pCard = pUnit ? CARD_BY_ID[pUnit.cardId] : null;
+                return pCard && getElementMultiplier(card.element, pCard.element) > 1;
+              }) ?? emptyLanes[0];
+            workingBot.mana -= cost;
+            workingBot.hand.splice(hi, 1);
+            workingBot.lanes[bestLane] = makeLaneUnit(card, lvl, cardOverrides);
+            played = true;
+            break;
+          }
+        }
+      }
+      if (!played) break;
+    }
+
+    setRoomView((prev) =>
+      prev
+        ? {
+            ...prev,
+            lastEvent: `${workingBot.name} deploys & clashes back!`,
+            opponent: {
+              ...prev.opponent!,
+              handCount: workingBot.hand.length,
+              lanes: structuredClone(workingBot.lanes),
+            },
+          }
+        : null
+    );
+    await sleep(360);
+
+    // Bot's 3 Lanes strike
+    for (let i = 0; i < 3; i += 1) {
+      const attacker = workingBot.lanes[i];
+      if (!attacker) continue;
+      const atkCard = CARD_BY_ID[attacker.cardId];
+      if (!atkCard) continue;
+
+      setLungingLane({ side: 'opp', idx: i });
+      const unlockedAtk = getUnlockedAbilities(atkCard, attacker.level);
+      let dmg = attacker.atk + weatherBonus(weather, atkCard.element);
+      let pierce = false;
+      for (const ab of unlockedAtk) {
+        if (ab.effect === 'power_strike') dmg += ab.value;
+        if (ab.effect === 'berserk_fury' && attacker.hp <= attacker.maxHp / 2) dmg += ab.value;
+        if (ab.effect === 'pierce_armor') pierce = true;
+      }
+
+      const defender = workingSelf.lanes[i];
+
+      if (defender) {
+        const defCard = CARD_BY_ID[defender.cardId];
+        const mult = defCard ? getElementMultiplier(atkCard.element, defCard.element) : 1;
+        const isWeak = mult > 1;
+        dmg = Math.round(dmg * mult);
+
+        if (!pierce && defender.shield > 0) {
+          const abs = Math.min(defender.shield, dmg);
+          dmg -= abs;
+          defender.shield -= abs;
+        }
+        defender.hp = Math.max(0, defender.hp - dmg);
+
+        for (const ab of unlockedAtk) {
+          if (ab.effect === 'ember_burn' && defender.hp > 0) defender.burned = true;
+          if (ab.effect === 'vampiric_drain') {
+            attacker.hp = Math.min(attacker.maxHp, attacker.hp + ab.value);
+          }
+          if (ab.effect === 'shield_pulse') attacker.shield += ab.value;
+        }
+        if (defCard && defender.hp > 0) {
+          for (const dab of getUnlockedAbilities(defCard, defender.level)) {
+            if (dab.effect === 'thorns_reflect') {
+              attacker.hp = Math.max(10, attacker.hp - dab.value);
+            }
+          }
+        }
+
+        soundFx.playHit(isWeak);
+        setHitLane({ side: 'self', idx: i });
+        flashPopup(
+          `self-${i}`,
+          mult > 1 ? `-${dmg} ×2!` : mult < 1 ? `-${dmg} ×0.5` : `-${dmg}`
+        );
+        if (defender.hp <= 0) {
+          workingSelf.lanes[i] = null;
+        }
+      } else {
+        workingSelf.leaderHp = Math.max(0, workingSelf.leaderHp - dmg);
+        soundFx.playHit(false);
+        flashPopup(`self-leader`, `-${dmg} DIRECT!`);
+      }
+
+      setRoomView((prev) =>
+        prev
+          ? {
+              ...prev,
+              self: structuredClone(workingSelf),
+              opponent: {
+                ...prev.opponent!,
+                lanes: structuredClone(workingBot.lanes),
+              },
+            }
+          : null
+      );
+      await sleep(260);
+      setLungingLane(null);
+      setHitLane(null);
+
+      if (workingSelf.leaderHp <= 0) {
+        botFullRef.current = workingBot;
+        setRoomView((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'FINISHED',
+                winnerId: workingBot.playerId,
+                lastEvent: `${workingBot.name} shattered your Leader!`,
+              }
+            : null
+        );
+        setIsClashing(false);
+        return;
+      }
+    }
+
+    // 3. Start Player's Next Turn
+    const playerTurn = nextTurn + 1;
+    workingSelf.maxMana = Math.min(6, Math.ceil(playerTurn / 2) + 1);
+    workingSelf.mana = workingSelf.maxMana;
+    drawIntoPlayer(workingSelf);
+
+    for (let i = 0; i < 3; i += 1) {
+      const u = workingSelf.lanes[i];
+      if (!u) continue;
+      const c = CARD_BY_ID[u.cardId];
+      if (c) {
+        for (const ab of getUnlockedAbilities(c, u.level)) {
+          if (ab.effect === 'swift_regen') u.hp = Math.min(u.maxHp, u.hp + ab.value);
+        }
+      }
+      if (u.burned) {
+        u.hp = Math.max(10, u.hp - 20);
+        u.burned = false;
+      }
+    }
+
+    botFullRef.current = workingBot;
+    setRoomView({
+      code: 'SOLO',
+      status: 'PLAYING',
+      weather,
+      turnNumber: playerTurn,
+      activeTurnPlayerId: workingSelf.playerId,
+      winnerId: null,
+      lastEvent: `Turn ${Math.ceil(playerTurn / 2)} · ${workingSelf.mana}⚡ Energy refilled!`,
+      self: workingSelf,
+      opponent: {
+        playerId: workingBot.playerId,
+        name: workingBot.name,
+        connected: true,
+        leaderHp: workingBot.leaderHp,
+        maxLeaderHp: workingBot.maxLeaderHp,
+        mana: workingBot.mana,
+        maxMana: workingBot.maxMana,
+        handCount: workingBot.hand.length,
+        lanes: workingBot.lanes,
+      },
+    });
+    setIsClashing(false);
+  };
+
+  // === CONNECT WEBSOCKET PVP ===
+  const connectPvP = (type: 'room:create' | 'room:join', codeOrRequested?: string) => {
+    setPvpError(null);
+    rewardClaimedRef.current = false;
+    setSelectedHandIdx(null);
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws`;
+
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      setMode('PVP');
+      ws.send(
+        JSON.stringify({
+          type,
+          payload:
+            type === 'room:create'
+              ? { name: playerName, discordUserId, deck, cardLevels, requestedCode: codeOrRequested }
+              : { name: playerName, discordUserId, deck, cardLevels, code: codeOrRequested },
+        })
+      );
+    };
+
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === 'room:error') {
+          setPvpError(msg.payload.message);
+          setMode('LOBBY');
+          setRoomView(null);
+          ws.close();
+        } else if (msg.type === 'admin:kicked') {
+          setPvpError(msg.payload?.reason || 'Removed from match by Moderator.');
+          setMode('LOBBY');
+          setRoomView(null);
+          ws.close();
+        } else if (msg.type === 'admin:ban') {
+          setPvpError(`Suspended: ${msg.payload?.reason || 'Account suspended'}`);
+          setMode('LOBBY');
+          setRoomView(null);
+          ws.close();
+        } else if (msg.type === 'room:state') {
+          setRoomView(msg.payload as RoomView);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    ws.onerror = () => {
+      setPvpError('Could not connect to multiplayer server.');
+      setMode('LOBBY');
+    };
+  };
+
+  const handlePlayHandCardToLane = (laneIdx: number) => {
+    if (!roomView || selectedHandIdx === null || isClashing) return;
+    const card = CARD_BY_ID[roomView.self.hand[selectedHandIdx]];
+    if (!card || cardOverrides[card.id]?.disabled) return;
+
+    if (mode === 'PVP') {
+      if (card.evolvesFrom && roomView.self.lanes[laneIdx]?.cardId === card.evolvesFrom) {
+        onTrackEvolution();
+      }
+      wsRef.current?.send(
+        JSON.stringify({
+          type: 'battle:action',
+          payload: { kind: 'PLAY_TO_LANE', handIndex: selectedHandIdx, laneIndex: laneIdx },
+        })
+      );
+      setSelectedHandIdx(null);
+      return;
+    }
+
+    const nextRoom: RoomView = structuredClone(roomView);
+    const self = nextRoom.self;
+    const bot = botFullRef.current;
+    if (!bot) return;
+
+    const cost = getCardPlayCost(card);
+    if (self.mana < cost) return;
+
+    if (card.kind === 'Trainer') {
+      self.mana -= cost;
+      self.hand.splice(selectedHandIdx, 1);
+      const friendly = self.lanes[laneIdx];
+      const enemy = bot.lanes[laneIdx];
+
+      soundFx.playEnergyAttach();
+      if (card.trainerEffect === 'heal_60' && friendly) {
+        friendly.hp = Math.min(friendly.maxHp, friendly.hp + 60);
+        friendly.burned = false;
+        flashPopup(`self-${laneIdx}`, '+60 HP');
+        nextRoom.lastEvent = `Healed ${CARD_BY_ID[friendly.cardId]?.name} (+60 HP)!`;
+      } else if (card.trainerEffect === 'shield_40' && friendly) {
+        friendly.shield += 40;
+        flashPopup(`self-${laneIdx}`, '+40 SHIELD');
+        nextRoom.lastEvent = `Shielded ${CARD_BY_ID[friendly.cardId]?.name} (+40)!`;
+      } else if (card.trainerEffect === 'energy_surge') {
+        self.mana += 2;
+        nextRoom.lastEvent = `Energy Surge! +2⚡ Mana ready!`;
+      } else if (card.trainerEffect === 'draw_2') {
+        drawIntoPlayer(self);
+        drawIntoPlayer(self);
+        nextRoom.lastEvent = `Drew 2 cards!`;
+      } else if (card.trainerEffect === 'revive_basic' && !friendly) {
+        const summon = CARD_BY_ID[Math.random() < 0.5 ? 'cinderlynx' : 'tidefin'];
+        self.lanes[laneIdx] = makeLaneUnit(summon, self.cardLevels[summon.id] ?? 1, cardOverrides);
+        nextRoom.lastEvent = `Summoned ${summon.name} into Lane ${laneIdx + 1}!`;
+      } else if (card.trainerEffect === 'burn_30') {
+        if (enemy) {
+          enemy.hp = Math.max(0, enemy.hp - 30);
+          enemy.burned = true;
+          flashPopup(`opp-${laneIdx}`, '-30 BURN');
+          if (enemy.hp <= 0) bot.lanes[laneIdx] = null;
+          nextRoom.opponent = { ...nextRoom.opponent!, lanes: structuredClone(bot.lanes) };
+        } else {
+          bot.leaderHp = Math.max(0, bot.leaderHp - 30);
+          flashPopup('opp-leader', '-30');
+          nextRoom.opponent = { ...nextRoom.opponent!, leaderHp: bot.leaderHp };
+        }
+        nextRoom.lastEvent = `Ember Totem blasted Lane ${laneIdx + 1}!`;
+      } else {
+        self.leaderHp = Math.min(self.maxLeaderHp, self.leaderHp + 25);
+        nextRoom.lastEvent = `${card.name} restored +25 Leader HP.`;
+      }
+
+      setSelectedHandIdx(null);
+      setRoomView(nextRoom);
+      return;
+    }
+
+    const lvl = self.cardLevels[card.id] ?? 1;
+    const existing = self.lanes[laneIdx];
+    if (!existing) {
+      self.mana -= cost;
+      self.hand.splice(selectedHandIdx, 1);
+      self.lanes[laneIdx] = makeLaneUnit(card, lvl, cardOverrides);
+      soundFx.playCardTap();
+      nextRoom.lastEvent = `Deployed Lv.${lvl} ${card.name} to Lane ${laneIdx + 1}!`;
+      setSelectedHandIdx(null);
+      setRoomView(nextRoom);
+      return;
+    }
+
+    if (card.evolvesFrom && existing.cardId === card.evolvesFrom) {
+      const evoCost = Math.max(1, cost - 1);
+      if (self.mana < evoCost) return;
+      self.mana -= evoCost;
+      self.hand.splice(selectedHandIdx, 1);
+      const evolved = makeLaneUnit(card, lvl, cardOverrides);
+      evolved.atk += 20;
+      evolved.shield = existing.shield + 20;
+      self.lanes[laneIdx] = evolved;
+      soundFx.playRareReveal();
+      onTrackEvolution();
+      flashPopup(`self-${laneIdx}`, 'EVOLVED!');
+      nextRoom.lastEvent = `Evolved into Lv.${lvl} ${card.name} (+20 ATK & Shield)!`;
+      setSelectedHandIdx(null);
+      setRoomView(nextRoom);
+    }
+  };
+
+  const leaveMatch = () => {
+    wsRef.current?.send(JSON.stringify({ type: 'room:leave' }));
+    wsRef.current?.close();
+    wsRef.current = null;
+    setRoomView(null);
+    setMode('LOBBY');
+  };
+
+  const handleCopyRoomCode = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 1800);
+  };
+
+  // === LOBBY SCREEN ===
+  if (mode === 'LOBBY' || !roomView) {
+    return (
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+        <div>
+          <p className="text-xs font-semibold text-amber-400">
+            Quick Clash Arena <span aria-hidden="true">·</span> 20 Elements · Lv. 1–5 Upgrades
+          </p>
+          <h1
+            style={{ fontFamily: 'var(--font-display)' }}
+            className="text-2xl sm:text-4xl font-bold text-white mt-1.5"
+          >
+            Pick a Challenger or Duel Friends
+          </h1>
+          <p className="mt-2 text-xs sm:text-sm text-slate-300 max-w-2xl">
+            Deploy upgraded cards into 3 lanes, trigger 5-ability passives, and tap{' '}
+            <strong className="text-amber-300">CLASH!</strong> to strike across every lane!
+          </p>
+        </div>
+
+        {pvpError && (
+          <div className="rounded-xl bg-rose-950/60 border border-rose-400/40 px-4 py-3 text-xs text-rose-200">
+            {pvpError}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {BOT_CHALLENGERS.map((bot, idx) => {
+            const defeated = defeatedBosses.includes(bot.id);
+            const isNextStage =
+              !defeated &&
+              BOT_CHALLENGERS.slice(0, idx).every((prev) =>
+                defeatedBosses.includes(prev.id)
+              );
+
+            return (
+              <div
+                key={bot.id}
+                className={`rounded-2xl bg-[#151C2A] border p-5 flex flex-col justify-between gap-4 ${
+                  isNextStage ? 'border-amber-400/60' : 'border-white/10'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className={`font-bold ${bot.accent}`}>
+                      Stage {idx + 1} · {bot.difficulty} · +{bot.rewardGold}G
+                    </span>
+                    {defeated ? (
+                      <span className="text-emerald-300 font-semibold inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Cleared
+                      </span>
+                    ) : isNextStage ? (
+                      <span className="text-amber-300 font-semibold">Next Stage</span>
+                    ) : null}
+                  </div>
+                  <h2
+                    style={{ fontFamily: 'var(--font-display)' }}
+                    className="text-lg font-bold text-white"
+                  >
+                    {bot.name}
+                  </h2>
+                  <p className="text-xs text-slate-400">{bot.title}</p>
+                  <p className="text-xs text-slate-300 leading-relaxed">{bot.description}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => startBotMatch(bot)}
+                  className="min-h-[46px] w-full rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Swords className="w-4 h-4" aria-hidden="true" />
+                  <span>Play Stage {idx + 1}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Live WebSocket PvP */}
+        <div className="rounded-2xl bg-[#151C2A] border border-sky-400/25 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <div className="lg:col-span-7 space-y-2">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-300">
+              <Users className="w-4 h-4" aria-hidden="true" />
+              <span>Real-Time Multiplayer (+150 Gold per Win)</span>
+            </div>
+            <h2
+              style={{ fontFamily: 'var(--font-display)' }}
+              className="text-xl font-bold text-white"
+            >
+              Live PvP Friend Duel
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Create a 4-character room code to share in Discord chat and battle your friend live!
+            </p>
+          </div>
+
+          <div className="lg:col-span-5 space-y-2.5">
+            {discordInstanceId && (
+              <button
+                type="button"
+                onClick={() => connectPvP('room:create', discordInstanceId)}
+                className="min-h-[44px] w-full rounded-xl bg-indigo-500 text-white text-xs font-bold hover:bg-indigo-400 transition-colors cursor-pointer"
+              >
+                Join Discord Channel Room
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => connectPvP('room:create')}
+              className="min-h-[44px] w-full rounded-xl bg-[#1D2638] border border-sky-400/40 text-sky-200 text-xs font-bold hover:bg-[#26324A] transition-colors cursor-pointer"
+            >
+              Create PvP Room
+            </button>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                placeholder="Room Code (e.g. X7K2)"
+                maxLength={12}
+                className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#0D121C] border border-white/15 text-sm font-mono uppercase text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (joinCodeInput.trim()) connectPvP('room:join', joinCodeInput.trim());
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold hover:bg-sky-400 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Join
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // === WAITING FOR PVP OPPONENT ===
+  if (roomView.status === 'WAITING') {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12 text-center space-y-6">
+        <div className="rounded-2xl bg-[#151C2A] border border-white/10 p-6 space-y-4">
+          <p className="text-xs font-semibold text-sky-300">Live PvP Room Ready</p>
+          <h2
+            style={{ fontFamily: 'var(--font-display)' }}
+            className="text-2xl font-bold text-white"
+          >
+            Share Room Code
+          </h2>
+          <div className="flex items-center justify-center gap-3">
+            <span className="font-mono tabular-nums text-3xl font-bold tracking-widest text-amber-300 px-5 py-2.5 rounded-xl bg-[#0D121C] border border-amber-400/40">
+              {roomView.code}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleCopyRoomCode(roomView.code)}
+              aria-label="Copy room code"
+              className="min-h-[48px] min-w-[48px] rounded-xl bg-[#1D2638] text-white inline-flex items-center justify-center cursor-pointer"
+            >
+              {copiedCode ? <Check className="w-5 h-5 text-emerald-400" /> : <Copy className="w-5 h-5" />}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={leaveMatch}
+            className="min-h-[44px] px-5 rounded-xl bg-[#1D2638] text-slate-300 text-xs font-semibold hover:text-white cursor-pointer"
+          >
+            Cancel Room
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // === ACTIVE 3-LANE QUICK CLASH ARENA ===
+  const { self, opponent } = roomView;
+  const isMyTurn =
+    roomView.status === 'PLAYING' &&
+    roomView.activeTurnPlayerId === self.playerId &&
+    !isClashing;
+
+  const selectedCard =
+    selectedHandIdx !== null ? CARD_BY_ID[self.hand[selectedHandIdx]] : null;
+
+  const weatherMeta =
+    ARENA_WEATHERS.find((w) => w.id === (roomView.weather ?? 'Standard')) ??
+    ARENA_WEATHERS[0];
+
+  const oppHpPct = opponent
+    ? Math.max(0, Math.min(100, (opponent.leaderHp / opponent.maxLeaderHp) * 100))
+    : 100;
+  const selfHpPct = Math.max(0, Math.min(100, (self.leaderHp / self.maxLeaderHp) * 100));
+  const lookupMeta = ELEMENT_MATRIX[lookupEl];
+
+  return (
+    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 space-y-2.5 pb-24 md:pb-8">
+      {/* Opponent Leader Bar + Weather + Exit */}
+      <div className="rounded-2xl bg-[#141B29] border border-white/10 p-3 flex items-center justify-between gap-3">
+        <div className="flex-1 min-w-0 space-y-1">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-white truncate">
+              {opponent?.name ?? 'Opponent'}
+            </span>
+            <div className="relative flex items-center gap-1.5 font-mono tabular-nums font-bold text-rose-300 shrink-0">
+              {lanePopups['opp-leader'] && (
+                <span className="absolute -bottom-6 right-0 z-30 px-2 py-0.5 rounded bg-rose-600 text-white text-[11px]">
+                  {lanePopups['opp-leader']}
+                </span>
+              )}
+              <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400" aria-hidden="true" />
+              <span>
+                {opponent?.leaderHp ?? 0}/{opponent?.maxLeaderHp ?? MAX_LEADER_HP}
+              </span>
+            </div>
+          </div>
+          <div className="w-full h-2 rounded-full bg-black/50 overflow-hidden">
+            <div
+              className="h-full bg-rose-500 transition-all duration-300"
+              style={{ width: `${oppHpPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowMatchRules((p) => !p)}
+            aria-label="Toggle 20-element matrix"
+            className="min-h-[38px] px-2.5 rounded-xl bg-[#1D2638] text-amber-200 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Matrix</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={leaveMatch}
+            className="min-h-[38px] px-3 rounded-xl bg-[#1D2638] text-slate-300 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Exit</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible 20-Element Matrix Quick Lookup */}
+      {showMatchRules && (
+        <div className="rounded-xl bg-[#172133] border border-amber-400/35 p-3 space-y-2 text-[11px] text-slate-200">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-amber-300">20-Element Quick Matrix</span>
+            <button
+              type="button"
+              onClick={() => setShowMatchRules(false)}
+              aria-label="Close counters"
+              className="text-slate-400 hover:text-white shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1 overflow-x-auto pb-1">
+            {ALL_ELEMENTS.map((el) => (
+              <button
+                key={el}
+                type="button"
+                onClick={() => setLookupEl(el)}
+                className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 cursor-pointer ${
+                  lookupEl === el
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-[#0F1624] text-slate-300 hover:text-white'
+                }`}
+              >
+                <EnergyBadge type={el} size="xs" />
+                {el}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <span>
+              <strong className="text-emerald-300">{lookupEl} ×2 vs:</strong>{' '}
+              {lookupMeta.strongAgainst.join(' & ')}
+            </span>
+            <span>
+              <strong className="text-rose-300">×0.5 vs:</strong>{' '}
+              {lookupMeta.weakAgainst.join(' & ')}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Arena Weather & Live Event Strip */}
+      <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+        <span className="text-amber-200 font-medium truncate">{roomView.lastEvent}</span>
+        <span className="text-sky-300 inline-flex items-center gap-1 shrink-0">
+          <CloudLightning className="w-3.5 h-3.5" aria-hidden="true" />
+          {weatherMeta.label}
+        </span>
+      </div>
+
+      {/* 3-LANE BATTLEFIELD */}
+      <div className="rounded-2xl bg-[#111724] border border-white/10 p-2.5 sm:p-4 space-y-2.5">
+        {/* Opponent 3 Lanes */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          {[0, 1, 2].map((idx) => (
+            <ArenaLaneCard
+              key={`opp-${idx}`}
+              unit={opponent?.lanes[idx] ?? null}
+              isOpponent={true}
+              isLunging={lungingLane?.side === 'opp' && lungingLane.idx === idx}
+              isHit={hitLane?.side === 'opp' && hitLane.idx === idx}
+              popupText={lanePopups[`opp-${idx}`] ?? null}
+            />
+          ))}
+        </div>
+
+        {/* Center Clash Matchup Indicators */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 text-center py-0.5">
+          {[0, 1, 2].map((idx) => {
+            const myU = self.lanes[idx];
+            const oppU = opponent?.lanes[idx];
+            const myCard = myU ? CARD_BY_ID[myU.cardId] : null;
+            const oppCard = oppU ? CARD_BY_ID[oppU.cardId] : null;
+            const mult =
+              myCard && oppCard ? getElementMultiplier(myCard.element, oppCard.element) : 1;
+            const openHit = myU && !oppU;
+
+            return (
+              <div key={`mid-${idx}`} className="text-[10px] font-bold">
+                {mult > 1 ? (
+                  <span className="text-amber-300">×2 ADVANTAGE</span>
+                ) : mult < 1 ? (
+                  <span className="text-rose-300">×0.5 RESIST</span>
+                ) : openHit ? (
+                  <span className="text-emerald-300">DIRECT HIT</span>
+                ) : (
+                  <span className="text-slate-600">LANE {idx + 1}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Player 3 Lanes */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          {[0, 1, 2].map((idx) => {
+            const unit = self.lanes[idx];
+            let targetMode: 'deploy' | 'evolve' | 'trainer' | null = null;
+            let canTarget = false;
+
+            if (isMyTurn && selectedCard) {
+              if (selectedCard.kind === 'Trainer') {
+                targetMode = 'trainer';
+                canTarget = true;
+              } else if (!unit) {
+                targetMode = 'deploy';
+                canTarget = self.mana >= getCardPlayCost(selectedCard);
+              } else if (
+                selectedCard.evolvesFrom &&
+                unit.cardId === selectedCard.evolvesFrom
+              ) {
+                targetMode = 'evolve';
+                canTarget = self.mana >= Math.max(1, getCardPlayCost(selectedCard) - 1);
+              }
+            }
+
+            return (
+              <ArenaLaneCard
+                key={`self-${idx}`}
+                unit={unit}
+                isLunging={lungingLane?.side === 'self' && lungingLane.idx === idx}
+                isHit={hitLane?.side === 'self' && hitLane.idx === idx}
+                popupText={lanePopups[`self-${idx}`] ?? null}
+                targetMode={canTarget ? targetMode : null}
+                onClick={canTarget ? () => handlePlayHandCardToLane(idx) : undefined}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Player Leader HP, Mana & CLASH Button */}
+      <div className="rounded-2xl bg-[#141B29] border border-white/10 p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex-1 min-w-[160px] space-y-1">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold text-white inline-flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span className="font-mono tabular-nums text-amber-300">
+                {self.mana}/{self.maxMana} Energy
+              </span>
+            </span>
+            <span className="relative font-mono tabular-nums font-bold text-emerald-300">
+              {lanePopups['self-leader'] && (
+                <span className="absolute -top-6 right-0 z-30 px-2 py-0.5 rounded bg-rose-600 text-white text-[11px]">
+                  {lanePopups['self-leader']}
+                </span>
+              )}
+              {self.leaderHp}/{self.maxLeaderHp} HP
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-black/50 overflow-hidden">
+            <div
+              className="h-full bg-emerald-400 transition-all duration-300"
+              style={{ width: `${selfHpPct}%` }}
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={!isMyTurn}
+          onClick={() => {
+            if (mode === 'BOT') {
+              handleSoloClash();
+            } else {
+              wsRef.current?.send(
+                JSON.stringify({ type: 'battle:action', payload: { kind: 'CLASH' } })
+              );
+              setSelectedHandIdx(null);
+            }
+          }}
+          className="min-h-[48px] px-6 rounded-xl bg-amber-500 text-slate-950 text-sm font-bold hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.97] transition-all inline-flex items-center gap-2 shrink-0 cursor-pointer shadow-lg shadow-amber-500/20"
+        >
+          <Swords className="w-4 h-4" aria-hidden="true" />
+          <span>{isClashing ? 'Clashing...' : isMyTurn ? 'CLASH!' : 'Enemy Turn'}</span>
+        </button>
+      </div>
+
+      {/* Hand Cards Tray */}
+      <div className="flex gap-2.5 overflow-x-auto pb-1">
+        {self.hand.map((cardId, idx) => {
+          const card = CARD_BY_ID[cardId];
+          if (!card) return null;
+          const lvl = self.cardLevels[cardId] ?? 1;
+          const baseCost = getCardPlayCost(card);
+          const hasEvoMatch =
+            Boolean(card.evolvesFrom) &&
+            self.lanes.some((u) => u?.cardId === card.evolvesFrom);
+          const effectiveCost = hasEvoMatch ? Math.max(1, baseCost - 1) : baseCost;
+          const isDisabled = Boolean(cardOverrides[cardId]?.disabled);
+          const affordable = !isDisabled && isMyTurn && self.mana >= effectiveCost;
+          const isSelected = selectedHandIdx === idx;
+          const liveStats = getEffectiveCardStats(card, lvl, cardOverrides);
+          const atk = liveStats.atk;
+          const hp = liveStats.hp;
+
+          return (
+            <button
+              key={`${cardId}-${idx}`}
+              type="button"
+              disabled={!affordable}
+              onClick={() => {
+                soundFx.playCardTap();
+                setSelectedHandIdx(isSelected ? null : idx);
+              }}
+              className={`w-[122px] shrink-0 rounded-2xl border-2 p-2 text-left transition-all flex flex-col justify-between gap-1.5 ${
+                isSelected
+                  ? 'bg-[#1D2B44] border-amber-400 ring-2 ring-amber-400 -translate-y-1'
+                  : affordable
+                    ? 'bg-[#162033] border-white/20 hover:border-amber-300 cursor-pointer'
+                    : 'bg-[#111724] border-white/10 opacity-50 cursor-not-allowed'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-mono tabular-nums text-xs font-bold text-amber-300">
+                  {effectiveCost}⚡
+                </span>
+                <span className="font-mono tabular-nums text-[10px] text-sky-300">Lv.{lvl}</span>
+                <EnergyBadge type={card.element} size="xs" />
+              </div>
+
+              {card.imageUrl && (
+                <div className="w-full h-14 rounded-lg overflow-hidden border border-white/10">
+                  <img
+                    src={card.imageUrl}
+                    alt={card.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div>
+                <p className="text-[11px] font-bold text-white truncate">{card.name}</p>
+                <p className="text-[10px] font-mono tabular-nums text-slate-300">
+                  {card.kind === 'Trainer'
+                    ? 'Item Spell'
+                    : hasEvoMatch
+                      ? 'EVOLVE (+20)'
+                      : `${atk} ATK · ${hp} HP`}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Victory / Defeat Modal */}
+      {roomView.status === 'FINISHED' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-[#151C2A] border border-amber-400/40 p-6 text-center space-y-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+              <Trophy className="w-8 h-8" aria-hidden="true" />
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-amber-300">
+                {roomView.winnerId === self.playerId ? 'Victory!' : 'Defeat'}
+              </p>
+              <h2
+                style={{ fontFamily: 'var(--font-display)' }}
+                className="text-2xl font-bold text-white mt-1"
+              >
+                {roomView.winnerId === self.playerId ? 'You Won the Clash!' : 'Match Finished'}
+              </h2>
+              <p className="text-xs text-slate-300 mt-1.5">
+                {roomView.winnerId === self.playerId
+                  ? `Reward: +${mode === 'BOT' ? activeBot.rewardGold : 150} Gold & +60 XP!`
+                  : 'Reward: +50 Gold & +25 XP.'}
+              </p>
+            </div>
+
+            {mode === 'BOT' && (
+              <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-white/10 text-xs">
+                <div>
+                  <span className="text-[10px] text-slate-400">Damage</span>
+                  <p className="font-mono tabular-nums font-bold text-white">
+                    {matchStats.damageDealt}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400">Card KOs</span>
+                  <p className="font-mono tabular-nums font-bold text-amber-300">
+                    {matchStats.kos}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400">×2 Hits</span>
+                  <p className="font-mono tabular-nums font-bold text-rose-300">
+                    {matchStats.weaknessHits}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (mode === 'BOT') {
+                    startBotMatch(activeBot);
+                  } else {
+                    leaveMatch();
+                  }
+                }}
+                className="min-h-[46px] w-full rounded-xl bg-amber-500 text-slate-950 text-sm font-bold hover:bg-amber-400 cursor-pointer"
+              >
+                {mode === 'BOT' ? 'Rematch' : 'Back to Battle Lobby'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  leaveMatch();
+                  onGoToPacks();
+                }}
+                className="min-h-[44px] w-full rounded-xl bg-[#1D2638] text-slate-100 text-xs font-semibold hover:bg-[#27334B] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                <span>Open Booster Packs</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

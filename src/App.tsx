@@ -1,0 +1,795 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  Home,
+  Swords,
+  PackageOpen,
+  Layers,
+  Award,
+  Coins,
+  Gem,
+  Volume2,
+  VolumeX,
+  Smartphone,
+  Lock,
+  Megaphone,
+  AlertTriangle,
+  ShieldBan,
+  Wrench,
+  Gift,
+  X,
+} from 'lucide-react';
+import { GameCard, MAX_CARD_LEVEL } from './shared/cards';
+import {
+  BanRecord,
+  CardOverride,
+  DEFAULT_GAME_CONFIG,
+  LiveGameConfig,
+  PackOverride,
+  PlayerGrantRecord,
+  isBanCurrentlyActive,
+} from './shared/moderation';
+import { loadPlayerSave, savePlayerData, PlayerSave } from './lib/storage';
+import { soundFx } from './lib/audio';
+import { initDiscordActivity, DiscordEnvironment } from './lib/discord';
+import {
+  checkPlayerBanInFirestore,
+  checkPlayerGrantsInFirestore,
+  subscribeFirebaseAuth,
+  subscribePublicModerationState,
+} from './lib/firebase';
+import { HomeHub } from './components/HomeHub';
+import { BattleArena } from './components/BattleArena';
+import { PackOpener } from './components/PackOpener';
+import { BinderDeckBuilder } from './components/BinderDeckBuilder';
+import { QuestsHub } from './components/QuestsHub';
+import { DiscordGuideModal } from './components/DiscordGuideModal';
+import { AdminConsoleModal } from './components/AdminConsoleModal';
+
+type AppTab = 'home' | 'battle' | 'packs' | 'binder' | 'quests';
+
+class ConsoleErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { errorMessage: string | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { errorMessage: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { errorMessage: error.message || 'Unexpected error in Moderation Console.' };
+  }
+
+  render() {
+    if (this.state.errorMessage) {
+      return (
+        <div className="fixed bottom-20 right-4 z-50 max-w-sm rounded-2xl bg-rose-950 border border-rose-400/50 p-4 text-xs text-rose-100 shadow-2xl space-y-2">
+          <p className="font-bold">Moderation Sync Notice</p>
+          <p className="break-words opacity-90">{this.state.errorMessage}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ errorMessage: null })}
+            className="min-h-[34px] px-3 rounded-lg bg-rose-500 text-white font-bold cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function App() {
+  const [save, setSave] = useState<PlayerSave>(() => loadPlayerSave());
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [discordEnv, setDiscordEnv] = useState<DiscordEnvironment>({
+    inDiscord: false,
+    instanceId: null,
+    channelId: null,
+    discordUserId: null,
+  });
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  // Live Moderation State
+  const [gameConfig, setGameConfig] = useState<LiveGameConfig>(DEFAULT_GAME_CONFIG);
+  const [cardOverrides, setCardOverrides] = useState<Record<string, CardOverride>>({});
+  const [packOverrides, setPackOverrides] = useState<Record<string, PackOverride>>({});
+  const [activeBan, setActiveBan] = useState<BanRecord | null>(null);
+  const [dismissedBanner, setDismissedBanner] = useState('');
+  const [toastNotice, setToastNotice] = useState<string | null>(null);
+
+  // Admin Console Auth & Modal (token stored strictly in React state/memory)
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminActor, setAdminActor] = useState<string | null>(null);
+
+  const globalWsRef = useRef<WebSocket | null>(null);
+  const titlePressTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    soundFx.enabled = save.soundOn;
+    savePlayerData(save);
+  }, [save]);
+
+  useEffect(() => {
+    initDiscordActivity().then(setDiscordEnv);
+  }, []);
+
+  const claimGrantsIfNew = useCallback((grants: PlayerGrantRecord[]) => {
+    if (!grants || grants.length === 0) return;
+    setSave((prev) => {
+      let addedGold = 0;
+      let addedShards = 0;
+      const newIds: string[] = [];
+      let lastNote = '';
+
+      for (const g of grants) {
+        const claimKey = g.createdAtMs ? `${g.grantId}:${g.createdAtMs}` : g.grantId;
+        if (!g.active || prev.claimedGrants.includes(claimKey)) continue;
+        addedGold += g.gold;
+        addedShards += g.shards;
+        newIds.push(claimKey);
+        lastNote = g.note;
+      }
+
+      if (newIds.length === 0) return prev;
+      soundFx.playRareReveal();
+      setToastNotice(
+        `Moderator Gift (${lastNote || 'Reward'}): +${addedGold} Gold, +${addedShards} Shards!`
+      );
+      return {
+        ...prev,
+        gold: prev.gold + addedGold,
+        shards: prev.shards + addedShards,
+        claimedGrants: [...prev.claimedGrants, ...newIds],
+      };
+    });
+  }, []);
+
+  // Keyboard shortcut Ctrl+Shift+M to open Hidden Admin Console
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setAdminOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Firebase Auth & Firestore Public Moderation Subscriptions
+  useEffect(() => {
+    const unsubAuth = subscribeFirebaseAuth(setFirebaseUser);
+    let unsubPublic: (() => void) | null = null;
+    try {
+      unsubPublic = subscribePublicModerationState({
+        onConfig: setGameConfig,
+        onCardOverrides: setCardOverrides,
+        onPackOverrides: setPackOverrides,
+      });
+    } catch {
+      // Fallback to server /api/live-state & WebSocket updates
+    }
+    return () => {
+      unsubAuth();
+      unsubPublic?.();
+    };
+  }, []);
+
+  // Check targeted bans & grants in Firestore + Server Live Snapshot
+  const checkPlayerModerationStatus = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({
+        name: save.playerName,
+        discordId: discordEnv.discordUserId || '',
+      });
+      const res = await fetch(`/api/live-state?${qs.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.gameConfig) setGameConfig(data.gameConfig);
+        if (data.cardOverrides) setCardOverrides(data.cardOverrides);
+        if (data.packOverrides) setPackOverrides(data.packOverrides);
+        if (data.activeBan && isBanCurrentlyActive(data.activeBan)) {
+          setActiveBan(data.activeBan);
+        }
+        if (Array.isArray(data.grants)) {
+          claimGrantsIfNew(data.grants);
+        }
+      }
+    } catch {
+      // Ignore network hiccup
+    }
+
+    try {
+      const fsBan = await checkPlayerBanInFirestore(save.playerName, discordEnv.discordUserId);
+      setActiveBan(fsBan && isBanCurrentlyActive(fsBan) ? fsBan : null);
+      const fsGrants = await checkPlayerGrantsInFirestore(
+        save.playerName,
+        discordEnv.discordUserId
+      );
+      claimGrantsIfNew(fsGrants);
+    } catch {
+      // Firestore check may be skipped if offline
+    }
+  }, [save.playerName, discordEnv.discordUserId, claimGrantsIfNew]);
+
+  useEffect(() => {
+    void checkPlayerModerationStatus();
+  }, [checkPlayerModerationStatus]);
+
+  // Global Lightweight WebSocket Listener for Real-Time Broadcasts, Kicks, Bans, Grants
+  useEffect(() => {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    globalWsRef.current = ws;
+
+    ws.onopen = () => {
+      ws.send(
+        JSON.stringify({
+          type: 'session:identify',
+          payload: { name: save.playerName, discordUserId: discordEnv.discordUserId },
+        })
+      );
+    };
+
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === 'session:init' || msg.type === 'admin:live_update') {
+          if (msg.payload?.gameConfig) setGameConfig(msg.payload.gameConfig);
+          if (msg.payload?.cardOverrides) setCardOverrides(msg.payload.cardOverrides);
+          if (msg.payload?.packOverrides) setPackOverrides(msg.payload.packOverrides);
+        } else if (msg.type === 'admin:ban') {
+          if (msg.payload && isBanCurrentlyActive(msg.payload)) {
+            setActiveBan(msg.payload as BanRecord);
+          }
+        } else if (msg.type === 'admin:kicked') {
+          setToastNotice(msg.payload?.reason || 'Removed from live match by Moderator.');
+        } else if (msg.type === 'admin:grant' && msg.payload) {
+          claimGrantsIfNew([msg.payload as PlayerGrantRecord]);
+        }
+      } catch {
+        // Ignore malformed packets
+      }
+    };
+
+    return () => {
+      ws.close();
+      globalWsRef.current = null;
+    };
+  }, [claimGrantsIfNew]);
+
+  // Re-identify when player renames or Discord ID loads
+  useEffect(() => {
+    const ws = globalWsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'session:identify',
+          payload: { name: save.playerName, discordUserId: discordEnv.discordUserId },
+        })
+      );
+    }
+  }, [save.playerName, discordEnv.discordUserId]);
+
+  const handlePackOpened = (
+    cards: GameCard[],
+    cost: number,
+    bonusShards: number,
+    pulledChase: boolean
+  ) => {
+    setSave((prev) => {
+      const nextCollection = { ...prev.collection };
+      for (const c of cards) {
+        nextCollection[c.id] = (nextCollection[c.id] ?? 0) + 1;
+      }
+      return {
+        ...prev,
+        gold: Math.max(0, prev.gold - cost),
+        shards: prev.shards + bonusShards,
+        xp: prev.xp + 20,
+        pityCounter: pulledChase ? 0 : prev.pityCounter + 1,
+        packsOpened: prev.packsOpened + 1,
+        collection: nextCollection,
+      };
+    });
+  };
+
+  const handleMatchFinished = (won: boolean, rewardGold: number, challengerId?: string) => {
+    setSave((prev) => ({
+      ...prev,
+      gold: prev.gold + rewardGold,
+      xp: prev.xp + (won ? 60 : 25),
+      wins: prev.wins + (won ? 1 : 0),
+      losses: prev.losses + (won ? 0 : 1),
+      defeatedBosses:
+        won && challengerId && !prev.defeatedBosses.includes(challengerId)
+          ? [...prev.defeatedBosses, challengerId]
+          : prev.defeatedBosses,
+    }));
+  };
+
+  const handleClaimBonusGold = () => {
+    soundFx.playEnergyAttach();
+    setSave((prev) => ({
+      ...prev,
+      gold: prev.gold + 100,
+    }));
+  };
+
+  const handleChangeDeck = (nextDeck: string[]) => {
+    setSave((prev) => {
+      const updatedDecks: [string[], string[]] = [
+        prev.activeDeckIdx === 0 ? nextDeck : prev.decks[0],
+        prev.activeDeckIdx === 1 ? nextDeck : prev.decks[1],
+      ];
+      return {
+        ...prev,
+        decks: updatedDecks,
+      };
+    });
+  };
+
+  const handleSelectDeckSlot = (idx: 0 | 1) => {
+    setSave((prev) => ({
+      ...prev,
+      activeDeckIdx: idx,
+    }));
+  };
+
+  const handleCraftCard = (cardId: string, cost: number) => {
+    setSave((prev) => {
+      if (prev.shards < cost) return prev;
+      return {
+        ...prev,
+        shards: prev.shards - cost,
+        collection: {
+          ...prev.collection,
+          [cardId]: (prev.collection[cardId] ?? 0) + 1,
+        },
+      };
+    });
+  };
+
+  const handleSalvageExtras = (cardId: string, shardsGained: number) => {
+    setSave((prev) => {
+      const current = prev.collection[cardId] ?? 0;
+      if (current <= 2) return prev;
+      return {
+        ...prev,
+        shards: prev.shards + shardsGained,
+        collection: {
+          ...prev.collection,
+          [cardId]: current - 1,
+        },
+      };
+    });
+  };
+
+  const handleUpgradeCard = (cardId: string, goldCost: number, shardCost: number) => {
+    setSave((prev) => {
+      const owned = prev.collection[cardId] ?? 0;
+      const curLv = prev.cardLevels[cardId] ?? 1;
+      if (owned <= 0 || curLv >= MAX_CARD_LEVEL) return prev;
+      if (prev.gold < goldCost || prev.shards < shardCost) return prev;
+      return {
+        ...prev,
+        gold: prev.gold - goldCost,
+        shards: prev.shards - shardCost,
+        xp: prev.xp + 25,
+        cardLevels: {
+          ...prev.cardLevels,
+          [cardId]: curLv + 1,
+        },
+      };
+    });
+  };
+
+  const handleClaimQuest = (questId: string, gold: number, shards: number) => {
+    setSave((prev) => {
+      if (prev.claimedQuests.includes(questId)) return prev;
+      return {
+        ...prev,
+        gold: prev.gold + gold,
+        shards: prev.shards + shards,
+        xp: prev.xp + 50,
+        claimedQuests: [...prev.claimedQuests, questId],
+      };
+    });
+  };
+
+  const handleToggleSound = () => {
+    setSave((prev) => ({
+      ...prev,
+      soundOn: !prev.soundOn,
+    }));
+  };
+
+  const startTitleLongPress = () => {
+    if (titlePressTimerRef.current) window.clearTimeout(titlePressTimerRef.current);
+    titlePressTimerRef.current = window.setTimeout(() => {
+      setAdminOpen(true);
+    }, 1500);
+  };
+
+  const cancelTitleLongPress = () => {
+    if (titlePressTimerRef.current) {
+      window.clearTimeout(titlePressTimerRef.current);
+      titlePressTimerRef.current = null;
+    }
+  };
+
+  const activeDeck = save.decks[save.activeDeckIdx];
+  const showAnnouncement =
+    Boolean(gameConfig.announcementText.trim()) &&
+    (gameConfig.announcementLevel === 'warning' ||
+      dismissedBanner !== gameConfig.announcementText);
+
+  const isBanned = isBanCurrentlyActive(activeBan);
+  const isMaintenanceBlocked = gameConfig.maintenanceMode && !adminToken;
+
+  return (
+    <div className="min-h-screen bg-[#0E131D] text-slate-100 flex flex-col">
+      {/* Compact Sticky Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0E131D]/92 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
+          <button
+            type="button"
+            onClick={() => setActiveTab('home')}
+            onPointerDown={startTitleLongPress}
+            onPointerUp={cancelTitleLongPress}
+            onPointerLeave={cancelTitleLongPress}
+            onPointerCancel={cancelTitleLongPress}
+            style={{ fontFamily: 'var(--font-display)' }}
+            className="text-lg font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0 cursor-pointer select-none"
+          >
+            Crownfall
+          </button>
+
+          {/* Desktop Center Nav (5 concise single-line links) */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+            {(
+              [
+                { id: 'home', label: 'Home' },
+                { id: 'battle', label: 'Battle' },
+                { id: 'packs', label: 'Packs' },
+                { id: 'binder', label: 'Binder' },
+                { id: 'quests', label: 'Quests' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activeTab === item.id
+                    ? 'text-amber-300 font-semibold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Right Currencies & Quick Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('packs')}
+              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#151C2A] border border-amber-400/35 text-amber-300 font-mono tabular-nums text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Gold Treasury"
+            >
+              <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span>{save.gold}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('binder')}
+              className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl bg-[#151C2A] border border-sky-400/30 text-sky-300 font-mono tabular-nums text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Crown Shards for Crafting"
+            >
+              <Gem className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+              <span>{save.shards}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-label={save.soundOn ? 'Mute sound effects' : 'Enable sound effects'}
+              className="min-h-[38px] min-w-[38px] rounded-xl bg-[#151C2A] border border-white/10 text-slate-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
+            >
+              {save.soundOn ? (
+                <Volume2 className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              aria-label="Discord Launch Guide"
+              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/30 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Discord</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Global Broadcast Banner */}
+      {showAnnouncement && (
+        <div
+          role="status"
+          className={`border-b px-4 sm:px-6 py-2.5 text-xs font-medium ${
+            gameConfig.announcementLevel === 'warning'
+              ? 'bg-rose-950/90 border-rose-400/40 text-rose-100'
+              : gameConfig.announcementLevel === 'event'
+                ? 'bg-amber-500/15 border-amber-400/40 text-amber-100'
+                : 'bg-sky-950/75 border-sky-400/35 text-sky-100'
+          }`}
+        >
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              {gameConfig.announcementLevel === 'warning' ? (
+                <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" aria-hidden="true" />
+              ) : (
+                <Megaphone className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate sm:whitespace-normal">{gameConfig.announcementText}</span>
+            </div>
+
+            {gameConfig.announcementLevel !== 'warning' && (
+              <button
+                type="button"
+                onClick={() => setDismissedBanner(gameConfig.announcementText)}
+                aria-label="Dismiss announcement"
+                className="p-1 text-slate-300 hover:text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Live Gift / Kick Toast */}
+      {toastNotice && (
+        <div className="fixed top-16 right-4 z-40 max-w-sm rounded-2xl bg-[#151D2E] border border-amber-400/50 px-4 py-3 shadow-2xl flex items-start gap-2.5 text-xs text-amber-100">
+          <Gift className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="flex-1">{toastNotice}</p>
+          <button
+            type="button"
+            onClick={() => setToastNotice(null)}
+            aria-label="Close notification"
+            className="text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Content OR Suspension / Maintenance Lock */}
+      <main className="flex-1 pb-24 md:pb-8 flex flex-col">
+        {isBanned && !adminToken ? (
+          <div className="max-w-lg mx-auto my-auto px-4 py-14 text-center space-y-4">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center text-rose-300">
+              <ShieldBan className="w-8 h-8" aria-hidden="true" />
+            </div>
+            <h1
+              style={{ fontFamily: 'var(--font-display)' }}
+              className="text-2xl font-bold text-white"
+            >
+              Account Temporarily Suspended
+            </h1>
+            <p className="text-sm text-rose-200">{activeBan?.reason}</p>
+            <p className="text-xs font-mono tabular-nums text-slate-400">
+              {activeBan && activeBan.expiresAt > 0
+                ? `Suspension expires: ${new Date(activeBan.expiresAt).toLocaleString()}`
+                : 'Duration: Permanent'}
+            </p>
+          </div>
+        ) : isMaintenanceBlocked ? (
+          <div className="max-w-lg mx-auto my-auto px-4 py-14 text-center space-y-4">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+              <Wrench className="w-8 h-8" aria-hidden="true" />
+            </div>
+            <h1
+              style={{ fontFamily: 'var(--font-display)' }}
+              className="text-2xl font-bold text-white"
+            >
+              Arena Maintenance in Progress
+            </h1>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              {gameConfig.maintenanceMessage}
+            </p>
+          </div>
+        ) : (
+          <div className="flex-1">
+            {activeTab === 'home' && (
+              <HomeHub save={save} onNavigate={(tab) => setActiveTab(tab)} />
+            )}
+
+            {activeTab === 'battle' && (
+              <BattleArena
+                playerName={save.playerName}
+                deck={activeDeck}
+                cardLevels={save.cardLevels}
+                cardOverrides={cardOverrides}
+                defeatedBosses={save.defeatedBosses}
+                discordInstanceId={discordEnv.instanceId}
+                discordUserId={discordEnv.discordUserId}
+                onMatchFinished={handleMatchFinished}
+                onTrackEvolution={() =>
+                  setSave((prev) => ({ ...prev, evolutions: prev.evolutions + 1 }))
+                }
+                onTrackWeaknessHit={() =>
+                  setSave((prev) => ({ ...prev, weaknessHits: prev.weaknessHits + 1 }))
+                }
+                onGoToPacks={() => setActiveTab('packs')}
+              />
+            )}
+
+            {activeTab === 'packs' && (
+              <PackOpener
+                gold={save.gold}
+                pityCounter={save.pityCounter}
+                collection={save.collection}
+                gameConfig={gameConfig}
+                cardOverrides={cardOverrides}
+                packOverrides={packOverrides}
+                onPackOpened={handlePackOpened}
+                onClaimBonusGold={handleClaimBonusGold}
+                onGoToBattle={() => setActiveTab('battle')}
+              />
+            )}
+
+            {activeTab === 'binder' && (
+              <BinderDeckBuilder
+                gold={save.gold}
+                shards={save.shards}
+                collection={save.collection}
+                cardLevels={save.cardLevels}
+                cardOverrides={cardOverrides}
+                decks={save.decks}
+                activeDeckIdx={save.activeDeckIdx}
+                onSelectDeckSlot={handleSelectDeckSlot}
+                onChangeDeck={handleChangeDeck}
+                onCraftCard={handleCraftCard}
+                onSalvageExtras={handleSalvageExtras}
+                onUpgradeCard={handleUpgradeCard}
+              />
+            )}
+
+            {activeTab === 'quests' && (
+              <QuestsHub
+                save={save}
+                onClaimQuest={handleClaimQuest}
+                onRenamePlayer={(nextName) =>
+                  setSave((prev) => ({ ...prev, playerName: nextName }))
+                }
+              />
+            )}
+          </div>
+        )}
+
+        {/* Discreet Footer with Hidden Moderation Lock Entry */}
+        <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-2 border-t border-white/5 flex items-center justify-between text-[11px] text-slate-500">
+          <span>Crownfall · 20 Elements · 217 Cards</span>
+          <button
+            type="button"
+            onClick={() => setAdminOpen(true)}
+            aria-label="Open Moderation and Game Control Console"
+            title="Moderation Console (Ctrl+Shift+M)"
+            className="min-h-[36px] px-2.5 rounded-lg text-slate-500 hover:text-amber-300 hover:bg-[#151C2A] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{adminToken ? 'Admin Active' : 'Console'}</span>
+          </button>
+        </footer>
+      </main>
+
+      {/* Mobile Bottom 5-Tab Thumb Navigation */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-white/10 bg-[#0E131D]/95 backdrop-blur-md grid grid-cols-5 h-16"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab('home')}
+          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+            activeTab === 'home' ? 'text-amber-300' : 'text-slate-400'
+          }`}
+        >
+          <Home className="w-5 h-5" aria-hidden="true" />
+          <span>Home</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('battle')}
+          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+            activeTab === 'battle' ? 'text-amber-300' : 'text-slate-400'
+          }`}
+        >
+          <Swords className="w-5 h-5" aria-hidden="true" />
+          <span>Battle</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('packs')}
+          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+            activeTab === 'packs' ? 'text-amber-300' : 'text-slate-400'
+          }`}
+        >
+          <PackageOpen className="w-5 h-5" aria-hidden="true" />
+          <span>Packs</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('binder')}
+          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+            activeTab === 'binder' ? 'text-amber-300' : 'text-slate-400'
+          }`}
+        >
+          <Layers className="w-5 h-5" aria-hidden="true" />
+          <span>Binder</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('quests')}
+          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+            activeTab === 'quests' ? 'text-amber-300' : 'text-slate-400'
+          }`}
+        >
+          <Award className="w-5 h-5" aria-hidden="true" />
+          <span>Quests</span>
+        </button>
+      </nav>
+
+      <DiscordGuideModal
+        open={guideOpen}
+        inDiscord={discordEnv.inDiscord}
+        onClose={() => setGuideOpen(false)}
+      />
+
+      <ConsoleErrorBoundary>
+        <AdminConsoleModal
+          open={adminOpen}
+          onClose={() => setAdminOpen(false)}
+          discordUserId={discordEnv.discordUserId}
+          firebaseUser={firebaseUser}
+          adminToken={adminToken}
+          adminActor={adminActor}
+          onAuthenticated={(token, actor) => {
+            setAdminToken(token);
+            setAdminActor(actor);
+          }}
+          onSignOutServer={() => {
+            setAdminToken(null);
+            setAdminActor(null);
+          }}
+          gameConfig={gameConfig}
+          cardOverrides={cardOverrides}
+          packOverrides={packOverrides}
+          onApplyLocalModeration={(next) => {
+            if (next.gameConfig) setGameConfig(next.gameConfig);
+            if (next.cardOverrides) setCardOverrides(next.cardOverrides);
+            if (next.packOverrides) setPackOverrides(next.packOverrides);
+          }}
+        />
+      </ConsoleErrorBoundary>
+    </div>
+  );
+}
+

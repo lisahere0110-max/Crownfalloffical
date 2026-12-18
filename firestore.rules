@@ -1,0 +1,239 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'lisahere0110@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapOwner() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidGameConfig(data) {
+      return data.keys().hasAll([
+          'maintenanceMode',
+          'maintenanceMessage',
+          'announcementText',
+          'announcementLevel',
+          'dropRateMultiplier',
+          'pityThresholdOverride',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'maintenanceMode',
+          'maintenanceMessage',
+          'announcementText',
+          'announcementLevel',
+          'dropRateMultiplier',
+          'pityThresholdOverride',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.maintenanceMode is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 200
+        && data.announcementText is string && data.announcementText.size() <= 240
+        && data.announcementLevel in ['info', 'event', 'warning']
+        && data.dropRateMultiplier is number && data.dropRateMultiplier >= 0.5 && data.dropRateMultiplier <= 5.0
+        && data.pityThresholdOverride is number && data.pityThresholdOverride >= 1 && data.pityThresholdOverride <= 10
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCardOverride(data, cardId) {
+      return data.keys().hasAll(['cardId', 'hpOverride', 'atkOverride', 'disabled', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['cardId', 'hpOverride', 'atkOverride', 'disabled', 'updatedBy', 'updatedAt'])
+        && data.cardId is string && data.cardId == cardId && data.cardId.size() <= 80 && data.cardId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.hpOverride is number && data.hpOverride >= 0 && data.hpOverride <= 9999
+        && data.atkOverride is number && data.atkOverride >= 0 && data.atkOverride <= 9999
+        && data.disabled is bool
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPackOverride(data, packId) {
+      return data.keys().hasAll(['packId', 'costOverride', 'dropRateBoost', 'disabled', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['packId', 'costOverride', 'dropRateBoost', 'disabled', 'updatedBy', 'updatedAt'])
+        && data.packId is string && data.packId == packId && data.packId.size() <= 80 && data.packId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.costOverride is number && data.costOverride >= 10 && data.costOverride <= 5000
+        && data.dropRateBoost is number && data.dropRateBoost >= 0 && data.dropRateBoost <= 1.0
+        && data.disabled is bool
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBannedPlayer(data, banId) {
+      return data.keys().hasAll(['targetKey', 'displayName', 'reason', 'active', 'expiresAt', 'issuedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['targetKey', 'displayName', 'reason', 'active', 'expiresAt', 'issuedBy', 'createdAt', 'updatedAt'])
+        && data.targetKey is string && data.targetKey == banId && data.targetKey.size() <= 80 && data.targetKey.matches('^[a-z0-9_\\-]+$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200
+        && data.active is bool
+        && data.expiresAt is number && data.expiresAt >= 0
+        && data.issuedBy is string && data.issuedBy == request.auth.uid && data.issuedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPlayerGrant(data, grantId) {
+      return data.keys().hasAll(['grantId', 'targetKey', 'targetName', 'gold', 'shards', 'note', 'active', 'issuedBy', 'createdAt'])
+        && data.keys().hasOnly(['grantId', 'targetKey', 'targetName', 'gold', 'shards', 'note', 'active', 'issuedBy', 'createdAt'])
+        && data.grantId is string && data.grantId == grantId && data.grantId.size() <= 80 && data.grantId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.targetKey is string && data.targetKey.size() >= 1 && data.targetKey.size() <= 80 && data.targetKey.matches('^[a-z0-9_\\-]+$')
+        && data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 40
+        && data.gold is number && data.gold >= 0 && data.gold <= 50000
+        && data.shards is number && data.shards >= 0 && data.shards <= 50000
+        && data.note is string && data.note.size() <= 160
+        && data.active is bool
+        && data.issuedBy is string && data.issuedBy == request.auth.uid && data.issuedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'actorEmail', 'actorUid', 'target', 'details', 'createdAt'])
+        && data.keys().hasOnly(['action', 'actorEmail', 'actorUid', 'target', 'details', 'createdAt'])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
+        && data.actorEmail is string && data.actorEmail.size() >= 1 && data.actorEmail.size() <= 120
+        && data.actorUid is string && data.actorUid == request.auth.uid && data.actorUid.size() <= 128
+        && data.target is string && data.target.size() >= 1 && data.target.size() <= 100
+        && data.details is string && data.details.size() <= 300
+        && data.createdAt == request.time;
+    }
+
+    function isValidAdminUser(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'addedBy', 'createdAt'])
+        && data.uid is string && data.uid == adminUid && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.addedBy is string && data.addedBy == request.auth.uid && data.addedBy.size() <= 128
+        && data.createdAt == request.time;
+    }
+
+    match /game_config/{configId} {
+      allow get: if configId == 'global';
+      allow list: if false;
+      allow create: if isAdmin() && configId == 'global' && isValidGameConfig(incoming());
+      allow update: if isAdmin() && configId == 'global' && isValidGameConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'maintenanceMode',
+          'maintenanceMessage',
+          'announcementText',
+          'announcementLevel',
+          'dropRateMultiplier',
+          'pityThresholdOverride',
+          'updatedBy',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /card_overrides/{cardId} {
+      allow get: if isValidId(cardId);
+      allow list: if request.query.limit <= 300;
+      allow create: if isAdmin() && isValidId(cardId) && isValidCardOverride(incoming(), cardId);
+      allow update: if isAdmin() && isValidId(cardId) && isValidCardOverride(incoming(), cardId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'cardId',
+          'hpOverride',
+          'atkOverride',
+          'disabled',
+          'updatedBy',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(cardId);
+    }
+
+    match /pack_overrides/{packId} {
+      allow get: if isValidId(packId);
+      allow list: if request.query.limit <= 50;
+      allow create: if isAdmin() && isValidId(packId) && isValidPackOverride(incoming(), packId);
+      allow update: if isAdmin() && isValidId(packId) && isValidPackOverride(incoming(), packId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'packId',
+          'costOverride',
+          'dropRateBoost',
+          'disabled',
+          'updatedBy',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(packId);
+    }
+
+    match /banned_players/{banId} {
+      allow get: if isValidId(banId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(banId) && isValidBannedPlayer(incoming(), banId)
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(banId) && isValidBannedPlayer(incoming(), banId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'reason',
+          'active',
+          'expiresAt',
+          'issuedBy',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(banId);
+    }
+
+    match /player_grants/{grantId} {
+      allow get: if isValidId(grantId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(grantId) && isValidPlayerGrant(incoming(), grantId)
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(grantId) && isValidPlayerGrant(incoming(), grantId)
+        && incoming().createdAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'targetName',
+          'gold',
+          'shards',
+          'note',
+          'active',
+          'issuedBy',
+          'createdAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(grantId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isSignedIn() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create, update: if isBootstrapOwner() && isValidId(adminUid) && isValidAdminUser(incoming(), adminUid);
+      allow delete: if isBootstrapOwner() && isValidId(adminUid);
+    }
+  }
+}

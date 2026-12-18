@@ -1,0 +1,606 @@
+import { initializeApp } from 'firebase/app';
+import {
+  GoogleAuthProvider,
+  User,
+  getAuth,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  AdminUserRecord,
+  AuditLogEntry,
+  BanRecord,
+  CardOverride,
+  DEFAULT_GAME_CONFIG,
+  LiveGameConfig,
+  PackOverride,
+  PlayerGrantRecord,
+  normalizeTargetKey,
+} from '../shared/moderation';
+
+export const BOOTSTRAP_OWNER_EMAIL = 'lisahere0110@gmail.com';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection(): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'game_config', 'global'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+export function subscribeFirebaseAuth(cb: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, cb);
+}
+
+export async function signInAdminWithGoogle(): Promise<User> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(auth, provider);
+  return cred.user;
+}
+
+export async function signOutAdmin(): Promise<void> {
+  await signOut(auth);
+}
+
+export async function checkIsCloudAdmin(
+  uid: string,
+  email: string | null | undefined,
+  emailVerified?: boolean
+): Promise<{ isAdmin: boolean; isOwner: boolean }> {
+  if (!uid || !emailVerified) return { isAdmin: false, isOwner: false };
+  if (email?.toLowerCase() === BOOTSTRAP_OWNER_EMAIL) {
+    return { isAdmin: true, isOwner: true };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return { isAdmin: snap.exists(), isOwner: false };
+  } catch {
+    return { isAdmin: false, isOwner: false };
+  }
+}
+
+export function subscribePublicModerationState(handlers: {
+  onConfig: (cfg: LiveGameConfig) => void;
+  onCardOverrides: (map: Record<string, CardOverride>) => void;
+  onPackOverrides: (map: Record<string, PackOverride>) => void;
+}): () => void {
+  const unsubConfig = onSnapshot(
+    doc(db, 'game_config', 'global'),
+    (snap) => {
+      if (!snap.exists()) {
+        handlers.onConfig({ ...DEFAULT_GAME_CONFIG });
+        return;
+      }
+      const d = snap.data();
+      handlers.onConfig({
+        maintenanceMode: Boolean(d.maintenanceMode),
+        maintenanceMessage:
+          typeof d.maintenanceMessage === 'string' && d.maintenanceMessage
+            ? d.maintenanceMessage
+            : DEFAULT_GAME_CONFIG.maintenanceMessage,
+        announcementText: typeof d.announcementText === 'string' ? d.announcementText : '',
+        announcementLevel:
+          d.announcementLevel === 'event' || d.announcementLevel === 'warning'
+            ? d.announcementLevel
+            : 'info',
+        dropRateMultiplier:
+          typeof d.dropRateMultiplier === 'number' ? d.dropRateMultiplier : 1,
+        pityThresholdOverride:
+          typeof d.pityThresholdOverride === 'number'
+            ? d.pityThresholdOverride
+            : DEFAULT_GAME_CONFIG.pityThresholdOverride,
+      });
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.GET, 'game_config/global');
+    }
+  );
+
+  const unsubCards = onSnapshot(
+    query(collection(db, 'card_overrides'), limit(250)),
+    (snap) => {
+      const next: Record<string, CardOverride> = {};
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        next[docSnap.id] = {
+          cardId: String(d.cardId || docSnap.id),
+          hpOverride: Number(d.hpOverride || 0),
+          atkOverride: Number(d.atkOverride || 0),
+          disabled: Boolean(d.disabled),
+        };
+      });
+      handlers.onCardOverrides(next);
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'card_overrides');
+    }
+  );
+
+  const unsubPacks = onSnapshot(
+    query(collection(db, 'pack_overrides'), limit(50)),
+    (snap) => {
+      const next: Record<string, PackOverride> = {};
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        next[docSnap.id] = {
+          packId: String(d.packId || docSnap.id),
+          costOverride: Number(d.costOverride || 0),
+          dropRateBoost: Number(d.dropRateBoost || 0),
+          disabled: Boolean(d.disabled),
+        };
+      });
+      handlers.onPackOverrides(next);
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'pack_overrides');
+    }
+  );
+
+  return () => {
+    unsubConfig();
+    unsubCards();
+    unsubPacks();
+  };
+}
+
+export async function checkPlayerBanInFirestore(
+  playerName: string,
+  discordUserId?: string | null
+): Promise<BanRecord | null> {
+  const keys = [normalizeTargetKey(playerName)];
+  if (discordUserId) keys.push(normalizeTargetKey(discordUserId));
+
+  for (const key of keys) {
+    const path = `banned_players/${key}`;
+    try {
+      const snap = await getDoc(doc(db, 'banned_players', key));
+      if (snap.exists()) {
+        const d = snap.data();
+        const rec: BanRecord = {
+          targetKey: String(d.targetKey || key),
+          displayName: String(d.displayName || playerName),
+          reason: String(d.reason || 'Suspended by moderator'),
+          active: Boolean(d.active),
+          expiresAt: Number(d.expiresAt || 0),
+          issuedBy: String(d.issuedBy || ''),
+        };
+        if (rec.active && (rec.expiresAt === 0 || Date.now() < rec.expiresAt)) {
+          return rec;
+        }
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  }
+  return null;
+}
+
+export async function checkPlayerGrantsInFirestore(
+  playerName: string,
+  discordUserId?: string | null
+): Promise<PlayerGrantRecord[]> {
+  const keys = [`grant_${normalizeTargetKey(playerName)}`, 'grant_all'];
+  if (discordUserId) keys.push(`grant_${normalizeTargetKey(discordUserId)}`);
+
+  const found: PlayerGrantRecord[] = [];
+  for (const grantId of keys) {
+    const path = `player_grants/${grantId}`;
+    try {
+      const snap = await getDoc(doc(db, 'player_grants', grantId));
+      if (snap.exists()) {
+        const d = snap.data();
+        if (d.active) {
+          const ts =
+            d.createdAt && typeof d.createdAt.toMillis === 'function'
+              ? d.createdAt.toMillis()
+              : undefined;
+          found.push({
+            grantId: String(d.grantId || grantId),
+            targetKey: String(d.targetKey || ''),
+            targetName: String(d.targetName || ''),
+            gold: Number(d.gold || 0),
+            shards: Number(d.shards || 0),
+            note: String(d.note || ''),
+            active: Boolean(d.active),
+            issuedBy: String(d.issuedBy || ''),
+            createdAtMs: ts,
+          });
+        }
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  }
+  return found;
+}
+
+// === ADMIN FIRESTORE MUTATIONS ===
+async function requireCloudAdmin(): Promise<{
+  uid: string;
+  email: string;
+  isOwner: boolean;
+}> {
+  const u = auth.currentUser;
+  if (!u || !u.emailVerified) {
+    throw new Error('Sign in with a verified Admin Google account to persist changes to cloud.');
+  }
+  const status = await checkIsCloudAdmin(u.uid, u.email, u.emailVerified);
+  if (!status.isAdmin) {
+    throw new Error(
+      `Google account (${u.email ?? u.uid}) is not authorized for Cloud Admin access.`
+    );
+  }
+  return { uid: u.uid, email: u.email ?? 'admin', isOwner: status.isOwner };
+}
+
+export async function saveGlobalConfigToFirestore(cfg: LiveGameConfig): Promise<void> {
+  const { uid } = await requireCloudAdmin();
+  const path = 'game_config/global';
+  try {
+    await setDoc(doc(db, 'game_config', 'global'), {
+      maintenanceMode: Boolean(cfg.maintenanceMode),
+      maintenanceMessage: cfg.maintenanceMessage.slice(0, 200),
+      announcementText: cfg.announcementText.slice(0, 240),
+      announcementLevel: cfg.announcementLevel,
+      dropRateMultiplier: Math.max(0.5, Math.min(5, Number(cfg.dropRateMultiplier) || 1)),
+      pityThresholdOverride: Math.max(1, Math.min(10, Math.round(cfg.pityThresholdOverride || 4))),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function saveCardOverrideToFirestore(ov: CardOverride): Promise<void> {
+  const { uid } = await requireCloudAdmin();
+  const path = `card_overrides/${ov.cardId}`;
+  try {
+    await setDoc(doc(db, 'card_overrides', ov.cardId), {
+      cardId: ov.cardId,
+      hpOverride: Math.max(0, Math.min(9999, Math.round(ov.hpOverride))),
+      atkOverride: Math.max(0, Math.min(9999, Math.round(ov.atkOverride))),
+      disabled: Boolean(ov.disabled),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCardOverrideFromFirestore(cardId: string): Promise<void> {
+  await requireCloudAdmin();
+  const path = `card_overrides/${cardId}`;
+  try {
+    await deleteDoc(doc(db, 'card_overrides', cardId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function savePackOverrideToFirestore(ov: PackOverride): Promise<void> {
+  const { uid } = await requireCloudAdmin();
+  const path = `pack_overrides/${ov.packId}`;
+  try {
+    await setDoc(doc(db, 'pack_overrides', ov.packId), {
+      packId: ov.packId,
+      costOverride: Math.max(10, Math.min(5000, Math.round(ov.costOverride))),
+      dropRateBoost: Math.max(0, Math.min(1, Number(ov.dropRateBoost) || 0)),
+      disabled: Boolean(ov.disabled),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePackOverrideFromFirestore(packId: string): Promise<void> {
+  await requireCloudAdmin();
+  const path = `pack_overrides/${packId}`;
+  try {
+    await deleteDoc(doc(db, 'pack_overrides', packId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveBanToFirestore(ban: Omit<BanRecord, 'issuedBy'>): Promise<void> {
+  const { uid } = await requireCloudAdmin();
+  const key = normalizeTargetKey(ban.targetKey);
+  const path = `banned_players/${key}`;
+  const ref = doc(db, 'banned_players', key);
+  try {
+    const existingSnap = await getDoc(ref);
+    const createdAtVal = existingSnap.exists()
+      ? existingSnap.data()?.createdAt ?? serverTimestamp()
+      : serverTimestamp();
+    await setDoc(ref, {
+      targetKey: key,
+      displayName: ban.displayName.slice(0, 40) || key,
+      reason: ban.reason.slice(0, 200) || 'Suspended by moderator',
+      active: Boolean(ban.active),
+      expiresAt: Math.max(0, Number(ban.expiresAt) || 0),
+      issuedBy: uid,
+      createdAt: createdAtVal,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeBanFromFirestore(targetKey: string): Promise<void> {
+  await requireCloudAdmin();
+  const key = normalizeTargetKey(targetKey);
+  const path = `banned_players/${key}`;
+  try {
+    await deleteDoc(doc(db, 'banned_players', key));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveGrantToFirestore(
+  targetName: string,
+  gold: number,
+  shards: number,
+  note: string
+): Promise<PlayerGrantRecord> {
+  const { uid } = await requireCloudAdmin();
+  const targetKey = normalizeTargetKey(targetName);
+  const grantId = `grant_${targetKey}`;
+  const path = `player_grants/${grantId}`;
+  const record: PlayerGrantRecord = {
+    grantId,
+    targetKey,
+    targetName: targetName.trim().slice(0, 40) || 'Player',
+    gold: Math.max(0, Math.min(50000, Math.round(gold))),
+    shards: Math.max(0, Math.min(50000, Math.round(shards))),
+    note: note.trim().slice(0, 160),
+    active: true,
+    issuedBy: uid,
+  };
+  try {
+    await setDoc(doc(db, 'player_grants', grantId), {
+      ...record,
+      createdAt: serverTimestamp(),
+    });
+    return { ...record, createdAtMs: Date.now() };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function appendAuditLogToFirestore(
+  action: string,
+  target: string,
+  details: string
+): Promise<void> {
+  const { uid, email } = await requireCloudAdmin();
+  const logId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `audit_logs/${logId}`;
+  try {
+    await setDoc(doc(db, 'audit_logs', logId), {
+      action: action.slice(0, 60),
+      actorEmail: email.slice(0, 120),
+      actorUid: uid,
+      target: target.slice(0, 100),
+      details: details.slice(0, 300),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchAdminDashboardLists(): Promise<{
+  bans: BanRecord[];
+  grants: PlayerGrantRecord[];
+  auditLogs: AuditLogEntry[];
+}> {
+  await requireCloudAdmin();
+
+  const bans: BanRecord[] = [];
+  const grants: PlayerGrantRecord[] = [];
+  const auditLogs: AuditLogEntry[] = [];
+
+  try {
+    const bansSnap = await getDocs(query(collection(db, 'banned_players'), limit(100)));
+    bansSnap.forEach((s) => {
+      const d = s.data();
+      bans.push({
+        targetKey: String(d.targetKey || s.id),
+        displayName: String(d.displayName || s.id),
+        reason: String(d.reason || ''),
+        active: Boolean(d.active),
+        expiresAt: Number(d.expiresAt || 0),
+        issuedBy: String(d.issuedBy || ''),
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'banned_players');
+  }
+
+  try {
+    const grantsSnap = await getDocs(query(collection(db, 'player_grants'), limit(100)));
+    grantsSnap.forEach((s) => {
+      const d = s.data();
+      grants.push({
+        grantId: String(d.grantId || s.id),
+        targetKey: String(d.targetKey || ''),
+        targetName: String(d.targetName || ''),
+        gold: Number(d.gold || 0),
+        shards: Number(d.shards || 0),
+        note: String(d.note || ''),
+        active: Boolean(d.active),
+        issuedBy: String(d.issuedBy || ''),
+        createdAtMs:
+          d.createdAt && typeof d.createdAt.toMillis === 'function'
+            ? d.createdAt.toMillis()
+            : undefined,
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'player_grants');
+  }
+
+  try {
+    const logsSnap = await getDocs(
+      query(collection(db, 'audit_logs'), orderBy('createdAt', 'desc'), limit(60))
+    );
+    logsSnap.forEach((s) => {
+      const d = s.data();
+      const ts = d.createdAt && typeof d.createdAt.toMillis === 'function'
+        ? d.createdAt.toMillis()
+        : Date.now();
+      auditLogs.push({
+        id: s.id,
+        action: String(d.action || ''),
+        actorEmail: String(d.actorEmail || ''),
+        target: String(d.target || ''),
+        details: String(d.details || ''),
+        createdAtMs: ts,
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'audit_logs');
+  }
+
+  return { bans, grants, auditLogs };
+}
+
+export async function fetchCloudAdminsList(): Promise<AdminUserRecord[]> {
+  await requireCloudAdmin();
+  const path = 'admins';
+  try {
+    const snap = await getDocs(query(collection(db, 'admins'), limit(50)));
+    const list: AdminUserRecord[] = [];
+    snap.forEach((s) => {
+      const d = s.data();
+      list.push({
+        uid: String(d.uid || s.id),
+        email: String(d.email || ''),
+        addedBy: String(d.addedBy || ''),
+      });
+    });
+    return list;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function addCloudAdminInFirestore(
+  targetUid: string,
+  targetEmail: string
+): Promise<void> {
+  const { uid, isOwner } = await requireCloudAdmin();
+  if (!isOwner) {
+    throw new Error('Only the primary owner can add Cloud Moderators.');
+  }
+  const cleanUid = targetUid.trim().slice(0, 128);
+  const cleanEmail = targetEmail.trim().slice(0, 120);
+  const path = `admins/${cleanUid}`;
+  try {
+    await setDoc(doc(db, 'admins', cleanUid), {
+      uid: cleanUid,
+      email: cleanEmail,
+      addedBy: uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeCloudAdminFromFirestore(targetUid: string): Promise<void> {
+  const { isOwner } = await requireCloudAdmin();
+  if (!isOwner) {
+    throw new Error('Only the primary owner can remove Cloud Moderators.');
+  }
+  const cleanUid = targetUid.trim();
+  const path = `admins/${cleanUid}`;
+  try {
+    await deleteDoc(doc(db, 'admins', cleanUid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
