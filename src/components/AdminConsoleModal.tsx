@@ -26,6 +26,10 @@ import {
   EyeOff,
   KeyRound,
   Crown,
+  Inbox,
+  Bug,
+  Flag,
+  Scale,
 } from 'lucide-react';
 import { BOOSTER_PACKS, CARD_BY_ID, CARD_CATALOG } from '../shared/cards';
 import {
@@ -36,9 +40,12 @@ import {
   DEFAULT_GAME_CONFIG,
   LiveGameConfig,
   LiveRoomSummary,
+  ModerationTicketRecord,
   OnlinePlayerSummary,
   PackOverride,
   PlayerGrantRecord,
+  TicketCategory,
+  TicketStatus,
   getEffectiveCardStats,
   normalizeGrantTargetKey,
   normalizeTargetKey,
@@ -50,9 +57,11 @@ import {
   checkIsCloudAdmin,
   deleteCardOverrideFromFirestore,
   deleteGrantFromFirestore,
+  deleteModerationTicketFromFirestore,
   deletePackOverrideFromFirestore,
   fetchAdminDashboardLists,
   fetchCloudAdminsList,
+  fetchModerationTicketsFromFirestore,
   removeBanFromFirestore,
   removeCloudAdminFromFirestore,
   saveBanToFirestore,
@@ -62,9 +71,10 @@ import {
   savePackOverrideToFirestore,
   signInAdminWithGoogle,
   signOutAdmin,
+  updateModerationTicketStatusInFirestore,
 } from '../lib/firebase';
 
-type AdminTab = 'rooms' | 'broadcasts' | 'balance' | 'grants';
+type AdminTab = 'rooms' | 'broadcasts' | 'balance' | 'grants' | 'inbox';
 
 function isRunningInDiscordFrame(): boolean {
   if (typeof window === 'undefined') return false;
@@ -193,6 +203,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [grantGold, setGrantGold] = useState('250');
   const [grantShards, setGrantShards] = useState('50');
   const [grantSpecialTokens, setGrantSpecialTokens] = useState('0');
+  const [grantPremium, setGrantPremium] = useState(false);
   const [grantCardId, setGrantCardId] = useState('');
   const [grantCardQty, setGrantCardQty] = useState('1');
   const [grantCardSearch, setGrantCardSearch] = useState('');
@@ -200,6 +211,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [grantSending, setGrantSending] = useState(false);
   const [grantsList, setGrantsList] = useState<PlayerGrantRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  // Moderation Inbox (Bug Reports, Player Reports, Ban Appeals, Buy Premium Console)
+  const [ticketsList, setTicketsList] = useState<ModerationTicketRecord[]>([]);
+  const [ticketsLoading, setTicketsLoading] = useState(false);
+  const [ticketCategoryFilter, setTicketCategoryFilter] = useState<'all' | TicketCategory>('all');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<'all' | TicketStatus>('all');
+  const [ticketNoteDrafts, setTicketNoteDrafts] = useState<Record<string, string>>({});
 
   const grantCardMatches = useMemo(() => {
     const q = grantCardSearch.trim().toLowerCase();
@@ -393,11 +411,136 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     };
   }, [firebaseUser]);
 
+  const loadTickets = useCallback(async () => {
+    if (!adminToken && !isCloudAdminVerified) return;
+    setTicketsLoading(true);
+    try {
+      const merged = new Map<string, ModerationTicketRecord>();
+      if (isCloudAdminVerified) {
+        try {
+          const fsTickets = await fetchModerationTicketsFromFirestore();
+          for (const t of fsTickets) {
+            merged.set(t.ticketId, t);
+          }
+        } catch (err) {
+          console.warn('Firestore ticket fetch notice:', err);
+        }
+      }
+      if (adminToken) {
+        try {
+          const res = await fetch('/api/admin/tickets', {
+            headers: { Authorization: `Bearer ${adminToken}` },
+          });
+          if (res.status === 401) {
+            onSignOutServer();
+          } else if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.tickets)) {
+              for (const t of data.tickets as ModerationTicketRecord[]) {
+                if (t?.ticketId && !merged.has(t.ticketId)) {
+                  merged.set(t.ticketId, t);
+                }
+              }
+            }
+          }
+        } catch {
+          // Ignore server hiccup if Firestore succeeded
+        }
+      }
+      setTicketsList(
+        Array.from(merged.values()).sort((a, b) => b.createdAtMs - a.createdAtMs)
+      );
+    } finally {
+      setTicketsLoading(false);
+    }
+  }, [adminToken, isCloudAdminVerified, onSignOutServer]);
+
+  const handleUpdateTicketStatus = async (ticket: ModerationTicketRecord, nextStatus: TicketStatus) => {
+    const note = (ticketNoteDrafts[ticket.ticketId] ?? ticket.adminNote ?? '').trim().slice(0, 240);
+    let updatedCloud = false;
+    try {
+      if (isCloudAdminVerified) {
+        await updateModerationTicketStatusInFirestore(ticket.ticketId, nextStatus, note);
+        updatedCloud = true;
+        await appendAuditLogToFirestore(
+          'TICKET_STATUS',
+          ticket.ticketId,
+          `${ticket.category} -> ${nextStatus}${note ? ` (${note})` : ''}`
+        ).catch(() => {});
+      }
+      if (adminToken) {
+        await fetch(`/api/admin/tickets/${encodeURIComponent(ticket.ticketId)}/status`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ status: nextStatus, adminNote: note }),
+        });
+      }
+      setTicketsList((prev) =>
+        prev.map((t) =>
+          t.ticketId === ticket.ticketId
+            ? { ...t, status: nextStatus, adminNote: note, updatedAtMs: Date.now() }
+            : t
+        )
+      );
+      showToast(
+        'ok',
+        `Ticket marked ${nextStatus.replace('_', ' ')}${updatedCloud ? ' (saved to cloud).' : '.'}`
+      );
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to update ticket status.');
+    }
+  };
+
+  const handleDeleteTicket = async (ticket: ModerationTicketRecord) => {
+    try {
+      if (isCloudAdminVerified) {
+        await deleteModerationTicketFromFirestore(ticket.ticketId);
+        await appendAuditLogToFirestore(
+          'TICKET_DELETE',
+          ticket.ticketId,
+          `Deleted ${ticket.category} from ${ticket.senderName}`
+        ).catch(() => {});
+      }
+      if (adminToken) {
+        await fetch(`/api/admin/tickets/${encodeURIComponent(ticket.ticketId)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        });
+      }
+      setTicketsList((prev) => prev.filter((t) => t.ticketId !== ticket.ticketId));
+      showToast('ok', 'Ticket deleted.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to delete ticket.');
+    }
+  };
+
+  const openTicketCount = useMemo(
+    () => ticketsList.filter((t) => t.status === 'open').length,
+    [ticketsList]
+  );
+
+  const filteredTickets = useMemo(() => {
+    return ticketsList.filter((t) => {
+      if (ticketCategoryFilter !== 'all' && t.category !== ticketCategoryFilter) return false;
+      if (ticketStatusFilter !== 'all' && t.status !== ticketStatusFilter) return false;
+      return true;
+    });
+  }, [ticketsList, ticketCategoryFilter, ticketStatusFilter]);
+
   useEffect(() => {
     if (open && adminToken) {
       void loadRooms();
     }
   }, [open, adminToken, loadRooms]);
+
+  useEffect(() => {
+    if (open && (adminToken || isCloudAdminVerified)) {
+      void loadTickets();
+    }
+  }, [open, adminToken, isCloudAdminVerified, loadTickets]);
 
   useEffect(() => {
     if (open && adminToken && isCloudAdminVerified) {
@@ -836,8 +979,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     const cardQtyVal = selectedCard
       ? Math.max(1, Math.min(10, Math.round(Number(grantCardQty) || 1)))
       : 0;
-    if (goldVal === 0 && shardsVal === 0 && specialTokensVal === 0 && !selectedCard) {
-      showToast('err', 'Enter Gold, Shards, Special Tokens, or select a Card to gift.');
+    if (
+      goldVal === 0 &&
+      shardsVal === 0 &&
+      specialTokensVal === 0 &&
+      !grantPremium &&
+      !selectedCard
+    ) {
+      showToast(
+        'err',
+        'Enter Gold, Shards, Special Tokens, toggle Premium Profile, or select a Card to gift.'
+      );
       return;
     }
 
@@ -850,6 +1002,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       gold: goldVal,
       shards: shardsVal,
       ...(specialTokensVal > 0 ? { specialTokens: specialTokensVal } : {}),
+      ...(grantPremium ? { grantPremium: true } : {}),
       ...(selectedCard ? { cardId: selectedCard.id, cardQty: cardQtyVal } : {}),
       note: grantNote.trim() || 'Arena Moderator Gift',
       active: true,
@@ -872,7 +1025,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             grantNote,
             selectedCard?.id || '',
             cardQtyVal,
-            specialTokensVal
+            specialTokensVal,
+            grantPremium
           )
         : null;
 
@@ -889,14 +1043,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         // Persist audit log & refresh dashboard list in background so UI responds immediately
         const cardDesc = selectedCard ? `, ${cardQtyVal}× ${selectedCard.name}` : '';
         const tokenDesc = specialTokensVal > 0 ? `, +${specialTokensVal} Special Tokens` : '';
+        const premDesc = grantPremium ? ', Premium Profile Unlocked' : '';
         void persistAudit(
-          selectedCard
-            ? 'GRANT_GIFT_CARD'
-            : specialTokensVal > 0
-              ? 'GRANT_SPECIAL_TOKENS'
-              : 'GRANT_CURRENCY',
+          grantPremium
+            ? 'GRANT_PREMIUM_PACK'
+            : selectedCard
+              ? 'GRANT_GIFT_CARD'
+              : specialTokensVal > 0
+                ? 'GRANT_SPECIAL_TOKENS'
+                : 'GRANT_CURRENCY',
           displayTarget,
-          `+${goldVal} Gold, +${shardsVal} Shards${tokenDesc}${cardDesc} (${grantNote})`
+          `+${goldVal} Gold, +${shardsVal} Shards${tokenDesc}${premDesc}${cardDesc} (${grantNote})`
         );
         void loadCloudLists();
       } else {
@@ -908,11 +1065,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
       setGrantTarget('');
       setGrantSpecialTokens('0');
+      setGrantPremium(false);
       setGrantCardId('');
       setGrantCardQty('1');
       setGrantCardSearch('');
       const whereText = savedToCloud ? 'Instant Live + Cloud' : 'Instant Live (session only)';
       const summaryParts: string[] = [];
+      if (grantPremium) summaryParts.push('Premium Profile');
       if (goldVal > 0) summaryParts.push(`+${goldVal}G`);
       if (shardsVal > 0) summaryParts.push(`+${shardsVal}S`);
       if (specialTokensVal > 0) {
@@ -1282,7 +1441,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               </div>
             )}
 
-            {/* 4 Console Tabs */}
+            {/* 5 Console Tabs */}
             <div className="px-4 sm:px-6 pt-3 border-b border-white/10 bg-[#0E1420] flex items-center gap-2 overflow-x-auto">
               {(
                 [
@@ -1290,6 +1449,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   { id: 'broadcasts', label: 'Broadcasts', icon: Megaphone },
                   { id: 'balance', label: 'Card & Pack Tuning', icon: Sliders },
                   { id: 'grants', label: 'Grants & Audit Log', icon: Gift },
+                  {
+                    id: 'inbox',
+                    label: openTicketCount > 0 ? `Inbox (${openTicketCount})` : 'Inbox',
+                    icon: Inbox,
+                  },
                 ] as const
               ).map((t) => {
                 const Icon = t.icon;
@@ -2060,6 +2224,63 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         </p>
                       </label>
 
+                      {/* Premium Profile Membership Unlock + Quick Pack 1/2/3 Presets */}
+                      <div className="rounded-xl bg-[#151D2E] border border-amber-400/35 p-3 space-y-2.5">
+                        <label className="flex items-center justify-between gap-2 cursor-pointer">
+                          <span className="text-xs font-bold text-amber-200 inline-flex items-center gap-1.5">
+                            <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                            <span>Unlock Premium Profile &amp; Pets</span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={grantPremium}
+                            onChange={(e) => setGrantPremium(e.target.checked)}
+                            className="w-4 h-4 accent-amber-400 cursor-pointer"
+                          />
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGrantPremium(true);
+                              setGrantSpecialTokens('0');
+                              setGrantGold('0');
+                              setGrantShards('0');
+                              setGrantNote('Pack 1 · Starlight Companion (Profile + Astral Kitsune)');
+                            }}
+                            className="min-h-[28px] px-2.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[10px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 cursor-pointer"
+                          >
+                            Pack 1 (₹29)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGrantPremium(true);
+                              setGrantSpecialTokens('5');
+                              setGrantGold('0');
+                              setGrantShards('0');
+                              setGrantNote('Pack 2 · Royal Token Pack (Profile + Pet + 5 Tokens)');
+                            }}
+                            className="min-h-[28px] px-2.5 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/40 text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-400 hover:text-slate-950 cursor-pointer"
+                          >
+                            Pack 2 (₹69 · +5T)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGrantPremium(true);
+                              setGrantSpecialTokens('5');
+                              setGrantGold('0');
+                              setGrantShards('0');
+                              setGrantNote('Pack 3 · Crownfall Legend Pack (Profile + Pet + 5T)');
+                            }}
+                            className="min-h-[28px] px-2.5 rounded-lg bg-indigo-500/20 border border-indigo-400/40 text-[10px] font-bold text-indigo-200 hover:bg-indigo-400 hover:text-slate-950 cursor-pointer"
+                          >
+                            Pack 3 (₹149 · +5T)
+                          </button>
+                        </div>
+                      </div>
+
                       {/* Optional Card Gift Picker */}
                       <div className="space-y-2 pt-2 border-t border-white/10">
                         <div className="flex items-center justify-between gap-2">
@@ -2246,6 +2467,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                 <div className="flex items-center gap-2 shrink-0">
                                   <span className="font-mono tabular-nums text-amber-300 font-bold">
                                     {[
+                                      g.grantPremium ? 'PREMIUM' : '',
                                       g.gold > 0 ? `+${g.gold}G` : '',
                                       g.shards > 0 ? `+${g.shards}S` : '',
                                       (g.specialTokens ?? 0) > 0 ? `+${g.specialTokens}T` : '',
@@ -2382,6 +2604,273 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       </div>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* === TAB 5: INBOX (BUG REPORTS, PLAYER REPORTS, BAN APPEALS, BUY PREMIUM) === */}
+              {activeTab === 'inbox' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
+                        <Inbox className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                        <span>Moderation Inbox ({ticketsList.length})</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Bug Reports, Player Reports, Ban Appeals, and Buy Premium Console requests appear here.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadTickets()}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#1A2438] text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 self-start sm:self-center cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${ticketsLoading ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>Refresh Inbox</span>
+                    </button>
+                  </div>
+
+                  {/* Category & Status Filters */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'bug_report', label: 'Bug Reports' },
+                          { id: 'player_report', label: 'Player Reports' },
+                          { id: 'ban_appeal', label: 'Ban Appeals' },
+                          { id: 'buy_premium', label: 'Buy Premium' },
+                        ] as const
+                      ).map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setTicketCategoryFilter(cat.id)}
+                          className={`min-h-[32px] px-3 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            ticketCategoryFilter === cat.id
+                              ? 'bg-amber-400 text-slate-950 border-amber-400'
+                              : 'bg-[#0C111B] text-slate-300 border-white/15 hover:border-white/30'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      aria-label="Filter tickets by status"
+                      value={ticketStatusFilter}
+                      onChange={(e) => setTicketStatusFilter(e.target.value as 'all' | TicketStatus)}
+                      className="min-h-[34px] px-3 rounded-lg bg-[#0C111B] border border-white/15 text-xs text-white focus:outline-none focus:border-amber-400"
+                    >
+                      <option value="all">All Statuses</option>
+                      <option value="open">Open</option>
+                      <option value="in_review">In Review</option>
+                      <option value="resolved">Resolved</option>
+                      <option value="dismissed">Dismissed</option>
+                    </select>
+                  </div>
+
+                  {/* Ticket List */}
+                  {filteredTickets.length === 0 ? (
+                    <div className="rounded-xl bg-[#0C111B] border border-white/10 p-8 text-center text-xs text-slate-400">
+                      {ticketsLoading
+                        ? 'Loading Moderation Inbox...'
+                        : 'No matching reports, appeals, or premium requests yet.'}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {filteredTickets.map((tkt) => {
+                        const catMeta =
+                          tkt.category === 'bug_report'
+                            ? { label: 'Bug Report', icon: Bug, cls: 'text-sky-300 border-sky-400/40 bg-sky-950/40' }
+                            : tkt.category === 'player_report'
+                              ? { label: 'Player Report', icon: Flag, cls: 'text-rose-300 border-rose-400/40 bg-rose-950/40' }
+                              : tkt.category === 'ban_appeal'
+                                ? { label: 'Ban Appeal', icon: Scale, cls: 'text-amber-300 border-amber-400/40 bg-amber-950/40' }
+                                : { label: 'Buy Premium Console', icon: Crown, cls: 'text-fuchsia-300 border-fuchsia-400/40 bg-fuchsia-950/40' };
+                        const CatIcon = catMeta.icon;
+                        const statusCls =
+                          tkt.status === 'resolved'
+                            ? 'text-emerald-300 border-emerald-400/40 bg-emerald-950/40'
+                            : tkt.status === 'in_review'
+                              ? 'text-sky-300 border-sky-400/40 bg-sky-950/40'
+                              : tkt.status === 'dismissed'
+                                ? 'text-slate-400 border-white/15 bg-white/5'
+                                : 'text-amber-200 border-amber-400/50 bg-amber-500/15';
+
+                        return (
+                          <div
+                            key={tkt.ticketId}
+                            className="rounded-xl bg-[#0C111B] border border-white/10 p-4 space-y-3"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 ${catMeta.cls}`}
+                                >
+                                  <CatIcon className="w-3 h-3" aria-hidden="true" />
+                                  {catMeta.label}
+                                </span>
+                                <span className={`px-2 py-1 rounded-lg border text-[10px] font-bold uppercase ${statusCls}`}>
+                                  {tkt.status.replace('_', ' ')}
+                                </span>
+                                {tkt.subType && (
+                                  <span className="text-[11px] font-semibold text-slate-300">
+                                    {tkt.subType}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono tabular-nums text-[10px] text-slate-400">
+                                {new Date(tkt.createdAtMs).toLocaleString()}
+                              </span>
+                            </div>
+
+                            <div className="space-y-1">
+                              <h4 className="text-sm font-bold text-white">{tkt.subject}</h4>
+                              <p className="text-xs text-slate-300 whitespace-pre-wrap break-words leading-relaxed">
+                                {tkt.message}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400 pt-2 border-t border-white/10">
+                              <span>
+                                From: <strong className="text-white">{tkt.senderName}</strong>{' '}
+                                <code className="text-amber-300">{tkt.senderUid}</code>
+                              </span>
+                              {tkt.discordUserId && (
+                                <span>
+                                  Discord: <code className="text-indigo-300">{tkt.discordUserId}</code>
+                                </span>
+                              )}
+                              {tkt.contact && (
+                                <span>
+                                  Contact: <strong className="text-sky-300">{tkt.contact}</strong>
+                                </span>
+                              )}
+                              {tkt.targetPlayer && (
+                                <span>
+                                  Reported: <strong className="text-rose-300">{tkt.targetPlayer}</strong>
+                                </span>
+                              )}
+                              <span className="font-mono text-[10px] text-slate-500">
+                                {tkt.ticketId}
+                              </span>
+                            </div>
+
+                            {/* Moderator Note & Actions */}
+                            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                              <input
+                                type="text"
+                                maxLength={240}
+                                value={ticketNoteDrafts[tkt.ticketId] ?? tkt.adminNote ?? ''}
+                                onChange={(e) =>
+                                  setTicketNoteDrafts((prev) => ({
+                                    ...prev,
+                                    [tkt.ticketId]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Optional internal moderator note..."
+                                className="flex-1 min-h-[34px] px-3 rounded-lg bg-[#151D2E] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                              />
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {tkt.category === 'player_report' && tkt.targetPlayer && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBanTarget(tkt.targetPlayer || '');
+                                      setActiveTab('rooms');
+                                    }}
+                                    className="min-h-[34px] px-2.5 rounded-lg bg-rose-500/20 border border-rose-400/35 text-[11px] font-semibold text-rose-200 hover:bg-rose-500 hover:text-white cursor-pointer"
+                                  >
+                                    Review in Bans
+                                  </button>
+                                )}
+                                {tkt.category === 'buy_premium' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const sub = (tkt.subType || tkt.subject || '').toLowerCase();
+                                      const isPack2Or3 =
+                                        sub.includes('royal') ||
+                                        sub.includes('legend') ||
+                                        sub.includes('69') ||
+                                        sub.includes('149');
+                                      setGrantTarget(tkt.senderUid || tkt.senderName);
+                                      setGrantPremium(true);
+                                      setGrantSpecialTokens(isPack2Or3 ? '5' : '0');
+                                      setGrantGold('0');
+                                      setGrantShards('0');
+                                      setGrantNote(
+                                        tkt.subType
+                                          ? `Premium Activated · ${tkt.subType}`
+                                          : 'Premium Profile Activated'
+                                      );
+                                      setActiveTab('grants');
+                                    }}
+                                    className="min-h-[34px] px-2.5 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/40 text-[11px] font-semibold text-fuchsia-200 hover:bg-fuchsia-400 hover:text-slate-950 cursor-pointer"
+                                  >
+                                    Grant Pack
+                                  </button>
+                                )}
+                                {tkt.category === 'ban_appeal' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBanTarget(tkt.senderUid || tkt.senderName);
+                                      setActiveTab('rooms');
+                                    }}
+                                    className="min-h-[34px] px-2.5 rounded-lg bg-amber-500/20 border border-amber-400/35 text-[11px] font-semibold text-amber-200 hover:bg-amber-400 hover:text-slate-950 cursor-pointer"
+                                  >
+                                    Manage Ban
+                                  </button>
+                                )}
+                                {tkt.status !== 'in_review' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleUpdateTicketStatus(tkt, 'in_review')}
+                                    className="min-h-[34px] px-2.5 rounded-lg bg-sky-500/20 border border-sky-400/35 text-[11px] font-semibold text-sky-200 hover:bg-sky-500 hover:text-slate-950 cursor-pointer"
+                                  >
+                                    In Review
+                                  </button>
+                                )}
+                                {tkt.status !== 'resolved' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleUpdateTicketStatus(tkt, 'resolved')}
+                                    className="min-h-[34px] px-2.5 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500 hover:text-slate-950 cursor-pointer"
+                                  >
+                                    Resolve
+                                  </button>
+                                )}
+                                {tkt.status !== 'dismissed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleUpdateTicketStatus(tkt, 'dismissed')}
+                                    className="min-h-[34px] px-2.5 rounded-lg bg-white/10 border border-white/15 text-[11px] font-semibold text-slate-300 hover:text-white cursor-pointer"
+                                  >
+                                    Dismiss
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteTicket(tkt)}
+                                  aria-label={`Delete ticket ${tkt.ticketId}`}
+                                  className="min-h-[34px] min-w-[34px] rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

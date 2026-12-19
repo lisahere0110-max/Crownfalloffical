@@ -12,6 +12,13 @@ import {
   Heart,
   Flame,
   Sparkles,
+  Gift,
+  Clock,
+  CheckCircle2,
+  Coins,
+  Gem,
+  Crown,
+  User,
 } from 'lucide-react';
 import {
   ALL_ELEMENTS,
@@ -24,18 +31,46 @@ import {
   getRarityRank,
   type CombatElement,
 } from '../shared/cards';
+import {
+  CHRISTMAS_EVENT_CARD_ID,
+  CHRISTMAS_EVENT_REWARD_GOLD,
+  CHRISTMAS_EVENT_REWARD_SHARDS,
+  CHRISTMAS_EVENT_TASKS,
+  getChristmasEventCountdown,
+  isChristmasEventActive,
+  isChristmasEventComplete,
+} from '../shared/seasonal';
 import { PlayerSave } from '../lib/storage';
+import {
+  COMPANION_PETS,
+  PROFILE_BANNERS,
+  PROFILE_FRAMES,
+} from '../shared/moderation';
 import { EnergyBadge, TradingCard } from './TradingCard';
+import { CompanionPetArt } from './CompanionPetArt';
+import { soundFx } from '../lib/audio';
 
 interface HomeHubProps {
   save: PlayerSave;
   onNavigate: (tab: 'battle' | 'packs' | 'binder' | 'quests') => void;
   onStartTutorial?: () => void;
+  onClaimChristmasEvent?: () => void;
+  christmasEventActive?: boolean;
+  onOpenProfile?: () => void;
 }
 
-export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutorial }) => {
+export const HomeHub: React.FC<HomeHubProps> = ({
+  save,
+  onNavigate,
+  onStartTutorial,
+  onClaimChristmasEvent,
+  christmasEventActive,
+  onOpenProfile,
+}) => {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [aceFlipped, setAceFlipped] = useState(false);
+  const [santaFlipped, setSantaFlipped] = useState(false);
+  const [eventNow, setEventNow] = useState<Date>(() => new Date());
   const [featuredLegendIdx, setFeaturedLegendIdx] = useState(0);
   const [legendFlipped, setLegendFlipped] = useState(false);
   const [selectedEl, setSelectedEl] = useState<CombatElement>('Fire');
@@ -82,7 +117,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       eyebrow: 'Special Legend · Team Defense Specialist',
       summaryLabel: 'Top Specialty',
       summary:
-        'Mac holds the strongest Shield & Guard specialty among the six legends, protecting allies under twilight starlight.',
+        'Mac holds the strongest Shield & Guard specialty among the legends, protecting allies under twilight starlight.',
       borderClass: 'border-sky-300/35',
       eyebrowClass: 'text-sky-300',
       statClass: 'text-amber-200',
@@ -97,7 +132,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       eyebrow: 'Special Legend · Crimson Burst Specialist',
       summaryLabel: 'Top Specialty',
       summary:
-        'Alpha hits harder than any other legend of the six with his 245 DMG crimson katana finisher beneath the crescent moon.',
+        'Alpha hits harder than any other friend legend with his 245 DMG crimson katana finisher beneath the crescent moon.',
       borderClass: 'border-rose-500/35',
       eyebrowClass: 'text-rose-300',
       statClass: 'text-rose-300',
@@ -112,7 +147,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       eyebrow: 'Special Legend · Frontline Tank Specialist',
       summaryLabel: 'Top Specialty',
       summary:
-        'Rambo boasts the highest HP (365) of the six legends, absorbing massive storm damage while smashing back.',
+        'Rambo boasts the highest HP (365) among the friend legends, absorbing massive storm damage while smashing back.',
       borderClass: 'border-orange-500/35',
       eyebrowClass: 'text-orange-300',
       statClass: 'text-orange-300',
@@ -127,7 +162,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       eyebrow: 'Special Legend · Swift Combo Specialist',
       summaryLabel: 'Top Specialty',
       summary:
-        'Zyon delivers the fastest heavy opening hit (145 DMG Move 1) among the six legends with twin purple void blades.',
+        'Zyon delivers the fastest heavy opening hit (145 DMG Move 1) among the legends with twin purple void blades.',
       borderClass: 'border-violet-500/35',
       eyebrowClass: 'text-violet-300',
       statClass: 'text-violet-300',
@@ -162,6 +197,36 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       eyebrowClass: 'text-cyan-300',
       statClass: 'text-cyan-200',
       dotClass: 'bg-cyan-300',
+      isCouple: false,
+      isCute: true,
+    },
+    {
+      id: 'pavanai-tempest',
+      badge: 'TOP CRIT',
+      powerTitle: 'Best Precision & Crit',
+      eyebrow: 'Special Legend · Precision Storm Specialist',
+      summaryLabel: 'Top Specialty',
+      summary:
+        'Pavanai stays calm under twilight skies, striking weak spots with pinpoint golden storm sparks for top precision.',
+      borderClass: 'border-blue-400/35',
+      eyebrowClass: 'text-blue-300',
+      statClass: 'text-amber-300',
+      dotClass: 'bg-blue-400',
+      isCouple: false,
+      isCute: false,
+    },
+    {
+      id: 'ira-blossom',
+      badge: 'TOP HEAL',
+      powerTitle: 'Best Heal & Support',
+      eyebrow: 'Special Legend · Blossom Support Specialist',
+      summaryLabel: 'Top Specialty',
+      summary:
+        'Ira brightens every duel with drifting cherry blossoms and warm fairy sparkles, keeping allies restored and strong.',
+      borderClass: 'border-pink-300/35',
+      eyebrowClass: 'text-pink-200',
+      statClass: 'text-rose-200',
+      dotClass: 'bg-pink-300',
       isCouple: false,
       isCute: true,
     },
@@ -226,30 +291,69 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
         getRarityRank(CARD_BY_ID[a]?.rarity ?? 'Common')
     )[0] ?? 'astral-solarius-ex';
 
-  const aceCard = CARD_BY_ID[aceCardId] ?? CARD_CATALOG[2];
-  const aceLevel = save.cardLevels[aceCard.id] ?? 1;
+  const showcaseCard =
+    save.isPremium &&
+    save.profile?.showcaseCardId &&
+    (save.collection[save.profile.showcaseCardId] ?? 0) > 0
+      ? CARD_BY_ID[save.profile.showcaseCardId]
+      : undefined;
+  const heroCard = showcaseCard ?? CARD_BY_ID[aceCardId] ?? CARD_CATALOG[2];
+  const heroLevel = save.cardLevels[heroCard.id] ?? 1;
   const rank = getDuelistRank(save.xp);
   const discoveredCount = CARD_CATALOG.filter((c) => (save.collection[c.id] ?? 0) > 0).length;
   const matrixEntry = ELEMENT_MATRIX[selectedEl];
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setEventNow(new Date());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const showChristmasEvent =
+    (typeof christmasEventActive === 'boolean'
+      ? christmasEventActive
+      : isChristmasEventActive(eventNow)) && isChristmasEventActive(eventNow);
+  const eventCountdown = getChristmasEventCountdown(eventNow);
+  const santaCard = CARD_BY_ID[CHRISTMAS_EVENT_CARD_ID];
+  const eventProgress = save.christmasEvent ?? {
+    wins: 0,
+    packsOpened: 0,
+    weaknessHits: 0,
+    claimed: false,
+  };
+  const eventComplete = isChristmasEventComplete(eventProgress);
+  const eventReadyToClaim = showChristmasEvent && eventComplete && !eventProgress.claimed;
+
+  const equippedBanner = save.isPremium
+    ? PROFILE_BANNERS.find((b) => b.id === save.profile?.bannerId) ?? PROFILE_BANNERS[0]
+    : undefined;
+  const equippedFrame = save.isPremium
+    ? PROFILE_FRAMES.find((f) => f.id === save.profile?.frameId) ?? PROFILE_FRAMES[0]
+    : undefined;
+  const equippedPet = save.isPremium
+    ? COMPANION_PETS.find((p) => p.id === save.profile?.petId) ?? COMPANION_PETS[0]
+    : undefined;
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
-      {/* Main Game Hero: Ace Card Showcase + Play Hub */}
+      {/* Main Game Hero: Ace / Showcase Card + Play Hub */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        {/* Left: Featured Ace Card */}
+        {/* Left: Featured Showcase or Deck Ace Card */}
         <div className="lg:col-span-5 flex flex-col items-center">
           <TradingCard
-            card={aceCard}
-            level={aceLevel}
+            card={heroCard}
+            level={heroLevel}
             size="lg"
             isFlipped={aceFlipped}
             interactiveTilt={true}
             autoShimmer={true}
             onClick={() => setAceFlipped((p) => !p)}
-            badgeText="DECK ACE"
+            badgeText={showcaseCard ? 'SHOWCASE' : 'DECK ACE'}
           />
           <p className="mt-3 text-xs text-slate-400">
-            Active Deck Ace <span aria-hidden="true">·</span> Drag to tilt foil{' '}
+            {showcaseCard ? 'Pinned Showcase Card' : 'Active Deck Ace'}{' '}
+            <span aria-hidden="true">·</span> Drag to tilt foil{' '}
             <span aria-hidden="true">·</span> Tap to flip
           </p>
         </div>
@@ -257,8 +361,18 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
         {/* Right: Player Hub & Primary Actions */}
         <div className="lg:col-span-7 space-y-6">
           <div>
-            <p className="text-xs font-semibold text-amber-400">
-              {rank.title} · Level {rank.level} <span aria-hidden="true">·</span>{' '}
+            <p className="text-xs font-semibold text-amber-400 flex flex-wrap items-center gap-1.5">
+              {save.isPremium && (
+                <span className="inline-flex items-center gap-1 text-fuchsia-300">
+                  <Crown className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                  <span>{save.profile?.title || 'Premium'}</span>
+                  <span aria-hidden="true">·</span>
+                </span>
+              )}
+              <span>
+                {rank.title} · Level {rank.level}
+              </span>
+              <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
                 {save.wins}W – {save.losses}L
               </span>
@@ -273,7 +387,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
               Collect {CARD_CATALOG.length} cards across 20 elements, open {BOOSTER_PACKS.length}{' '}
               booster series, unlock 5-ability kits up to Lv. 5, and duel live in Discord.
             </p>
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleCopyUid}
@@ -288,10 +402,79 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
                   <Copy className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                 )}
               </button>
+              {onOpenProfile && (() => {
+                const activePet = save.isPremium
+                  ? COMPANION_PETS.find((p) => p.id === save.profile?.petId)
+                  : undefined;
+                const activeBanner = save.isPremium
+                  ? PROFILE_BANNERS.find((b) => b.id === save.profile?.bannerId)
+                  : undefined;
+                return (
+                  <button
+                    type="button"
+                    onClick={onOpenProfile}
+                    className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                      save.isPremium && activeBanner
+                        ? `bg-gradient-to-r ${activeBanner.gradientClass} ${activeBanner.borderClass} text-amber-200 hover:border-amber-300`
+                        : 'bg-[var(--cf-surface)] border-[var(--cf-border-strong)] hover:border-amber-400/50 text-slate-100'
+                    }`}
+                  >
+                    {activePet && activePet.id !== 'none' ? (
+                      <CompanionPetArt petId={activePet.id} size="sm" className="!w-5 !h-5" />
+                    ) : save.isPremium ? (
+                      <Crown className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                    ) : (
+                      <User className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                    )}
+                    <span>{save.isPremium ? 'Premium Profile' : 'Profile & Pets'}</span>
+                  </button>
+                );
+              })()}
               {uidCopied && (
                 <span className="text-[11px] text-emerald-300 font-semibold">Copied!</span>
               )}
             </div>
+
+            {save.isPremium && equippedBanner && equippedFrame && onOpenProfile && (
+              <div
+                onClick={onOpenProfile}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenProfile();
+                  }
+                }}
+                className={`mt-4 rounded-2xl bg-gradient-to-r ${equippedBanner.gradientClass} border ${equippedBanner.borderClass} p-3 flex items-center justify-between gap-3 cursor-pointer hover:border-amber-300/70 transition-colors`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${equippedFrame.ringClass} ${equippedFrame.glowClass}`}
+                  >
+                    {equippedPet && equippedPet.id !== 'none' ? (
+                      <CompanionPetArt petId={equippedPet.id} size="md" />
+                    ) : (
+                      <Crown className="w-5 h-5 text-amber-300" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className={`text-[11px] font-semibold ${equippedBanner.accentTextClass} truncate`}>
+                      {save.profile?.title || 'Premium'}
+                      {equippedPet && equippedPet.id !== 'none' ? ` · Pet: ${equippedPet.name}` : ''}
+                    </p>
+                    <p className="text-xs text-slate-200 truncate">
+                      {save.profile?.bio?.trim()
+                        ? save.profile.bio.trim()
+                        : 'Tap to customize your Premium Banner, Frame, Title & Pet'}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold text-amber-200 shrink-0 px-2.5 py-1 rounded-lg bg-black/35 border border-white/10">
+                  Edit
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Primary Action Buttons */}
@@ -367,6 +550,166 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
           </div>
         </div>
       </div>
+
+      {/* Christmas Gift Event 2026 (Auto-ends January 1, 2027) */}
+      {showChristmasEvent && santaCard && (
+        <section
+          aria-label="Christmas Gift Event"
+          className="rounded-2xl bg-[var(--cf-surface)] border border-amber-400/40 p-5 sm:p-6 space-y-5 shadow-lg"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--cf-border)]">
+            <div>
+              <p className="text-xs font-semibold text-amber-300 inline-flex items-center gap-1.5">
+                <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Limited Holiday Event · Ends Jan 1, 2027</span>
+              </p>
+              <h2
+                style={{ fontFamily: 'var(--font-display)' }}
+                className="text-xl sm:text-2xl font-bold text-white mt-0.5"
+              >
+                Christmas Gift Event — Santa Claus Card
+              </h2>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 self-start sm:self-center px-3 py-1.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/35 text-xs font-mono tabular-nums font-bold text-amber-200">
+              <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span>{eventCountdown.label}</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            {/* Reward Card Preview */}
+            <div className="lg:col-span-5 flex flex-col items-center">
+              <TradingCard
+                card={santaCard}
+                level={save.cardLevels[santaCard.id] ?? 1}
+                size="md"
+                isFlipped={santaFlipped}
+                interactiveTilt={true}
+                autoShimmer={true}
+                onClick={() => setSantaFlipped((p) => !p)}
+                badgeText={eventProgress.claimed ? 'UNLOCKED' : 'EVENT REWARD'}
+              />
+              <p className="mt-2.5 text-[11px] text-slate-400 text-center">
+                Tap card to flip · Exclusive event reward (not in packs)
+              </p>
+            </div>
+
+            {/* Event Details, Rewards & Task Progress */}
+            <div className="lg:col-span-7 space-y-4">
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Complete all 3 holiday tasks before <strong className="text-white">January 1, 2027</strong> to
+                claim the exclusive <strong className="text-amber-300">Santa Claus</strong> Gold Hyper Rare card
+                plus bonus Gold and Shards! Once the event ends, it automatically closes — claimed cards stay in
+                your collection forever.
+              </p>
+
+              {/* Rewards Summary */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2.5 text-xs">
+                <span className="font-bold text-amber-300 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  1× Santa Claus (Gold Hyper Rare)
+                </span>
+                <span className="font-mono tabular-nums font-bold text-amber-200 inline-flex items-center gap-1">
+                  <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />+
+                  {CHRISTMAS_EVENT_REWARD_GOLD} Gold
+                </span>
+                <span className="font-mono tabular-nums font-bold text-sky-300 inline-flex items-center gap-1">
+                  <Gem className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />+
+                  {CHRISTMAS_EVENT_REWARD_SHARDS} Shards
+                </span>
+              </div>
+
+              {/* 3 Event Tasks */}
+              <div className="space-y-2.5">
+                {CHRISTMAS_EVENT_TASKS.map((task) => {
+                  const cur = Math.min(task.goal, eventProgress[task.statKey] ?? 0);
+                  const pct = Math.round((cur / task.goal) * 100);
+                  const done = cur >= task.goal;
+                  return (
+                    <div
+                      key={task.id}
+                      className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span
+                          className={`font-semibold inline-flex items-center gap-1.5 ${
+                            done ? 'text-emerald-300' : 'text-white'
+                          }`}
+                        >
+                          {done && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                          <span>{task.title}</span>
+                        </span>
+                        <span className="font-mono tabular-nums text-slate-300">
+                          {cur}/{task.goal}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-black/50 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            done ? 'bg-emerald-400' : 'bg-amber-400'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* CTA Row */}
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                {eventProgress.claimed ? (
+                  <>
+                    <span className="min-h-[42px] px-4 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                      <span>Santa Card Claimed</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('binder')}
+                      className="min-h-[42px] px-5 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] transition-colors cursor-pointer"
+                    >
+                      View in Binder
+                    </button>
+                  </>
+                ) : eventReadyToClaim && onClaimChristmasEvent ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playVictory();
+                      onClaimChristmasEvent();
+                    }}
+                    className="min-h-[46px] px-6 rounded-xl bg-amber-400 text-slate-950 text-sm font-bold hover:bg-amber-300 active:scale-[0.98] transition-all inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                  >
+                    <Gift className="w-4 h-4" aria-hidden="true" />
+                    <span>Claim Santa Card Reward</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('battle')}
+                      className="min-h-[42px] px-5 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <Swords className="w-4 h-4" aria-hidden="true" />
+                      <span>Play Battle</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('packs')}
+                      className="min-h-[42px] px-5 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-xs font-semibold text-amber-200 hover:border-amber-400/50 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <PackageOpen className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                      <span>Open Packs</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Featured Crownfall Legends: Swipeable Auto-Advancing Single-Card Showcase */}
       {featuredLegends.length > 0 && (() => {

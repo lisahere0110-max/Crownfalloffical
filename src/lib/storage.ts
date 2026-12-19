@@ -6,10 +6,20 @@ import {
   STARTER_DECK,
 } from '../shared/cards';
 import {
+  COMPANION_PETS,
+  DEFAULT_PLAYER_PROFILE,
+  PROFILE_BANNERS,
+  PROFILE_FRAMES,
+  PROFILE_TITLES,
   generatePlayerUid,
   isValidPlayerUid,
+  type CompanionPetId,
   type PlayerGrantRecord,
+  type PlayerProfileConfig,
+  type ProfileBannerId,
+  type ProfileFrameId,
 } from '../shared/moderation';
+import { type ChristmasEventProgressState } from '../shared/seasonal';
 
 const STORAGE_KEY = 'crownfall_save_v3';
 
@@ -34,10 +44,13 @@ export interface PlayerSave {
   soundOn: boolean;
   hasCompletedWelcome: boolean;
   hasCompletedTutorial: boolean;
+  isPremium: boolean;
+  profile: PlayerProfileConfig;
   collection: Record<string, number>;
   cardLevels: Record<string, number>;
   decks: [string[], string[]];
   activeDeckIdx: 0 | 1;
+  christmasEvent: ChristmasEventProgressState;
 }
 
 export function loadPlayerSave(): PlayerSave {
@@ -62,10 +75,18 @@ export function loadPlayerSave(): PlayerSave {
     soundOn: true,
     hasCompletedWelcome: false,
     hasCompletedTutorial: false,
+    isPremium: false,
+    profile: { ...DEFAULT_PLAYER_PROFILE },
     collection: { ...STARTER_COLLECTION },
     cardLevels: {},
     decks: [[...STARTER_DECK], [...STARTER_DECK]],
     activeDeckIdx: 0,
+    christmasEvent: {
+      wins: 0,
+      packsOpened: 0,
+      weaknessHits: 0,
+      claimed: false,
+    },
   };
 
   if (typeof window === 'undefined') return defaults;
@@ -126,6 +147,41 @@ export function loadPlayerSave(): PlayerSave {
           .slice(0, 50)
       : [];
 
+    const isPremium = Boolean(parsed.isPremium);
+    const rawProfile = parsed.profile && typeof parsed.profile === 'object' ? parsed.profile : undefined;
+    const validBannerIds = new Set(PROFILE_BANNERS.map((b) => b.id));
+    const validFrameIds = new Set(PROFILE_FRAMES.map((f) => f.id));
+    const validPetIds = new Set(COMPANION_PETS.map((p) => p.id));
+    const validTitles = new Set<string>(PROFILE_TITLES.map((t) => t.label));
+
+    const bannerId: ProfileBannerId =
+      isPremium && rawProfile?.bannerId && validBannerIds.has(rawProfile.bannerId)
+        ? rawProfile.bannerId
+        : 'default';
+    const frameId: ProfileFrameId =
+      isPremium && rawProfile?.frameId && validFrameIds.has(rawProfile.frameId)
+        ? rawProfile.frameId
+        : 'default';
+    const petId: CompanionPetId =
+      isPremium && rawProfile?.petId && validPetIds.has(rawProfile.petId)
+        ? rawProfile.petId
+        : 'none';
+    const title =
+      isPremium && typeof rawProfile?.title === 'string' && validTitles.has(rawProfile.title)
+        ? rawProfile.title
+        : 'Duelist';
+    const bio =
+      isPremium && typeof rawProfile?.bio === 'string'
+        ? rawProfile.bio.trim().slice(0, 120)
+        : '';
+    const showcaseCardId =
+      isPremium &&
+      typeof rawProfile?.showcaseCardId === 'string' &&
+      CARD_BY_ID[rawProfile.showcaseCardId] &&
+      (collection[rawProfile.showcaseCardId] ?? 0) > 0
+        ? rawProfile.showcaseCardId
+        : '';
+
     return {
       playerUid: isValidPlayerUid(parsed.playerUid)
         ? parsed.playerUid!.trim().toUpperCase()
@@ -175,10 +231,39 @@ export function loadPlayerSave(): PlayerSave {
         typeof parsed.hasCompletedTutorial === 'boolean'
           ? parsed.hasCompletedTutorial
           : hasExistingProgress,
+      isPremium,
+      profile: {
+        bannerId,
+        frameId,
+        title,
+        bio,
+        petId,
+        showcaseCardId,
+      },
       collection,
       cardLevels,
       decks,
       activeDeckIdx: parsed.activeDeckIdx === 1 ? 1 : 0,
+      christmasEvent:
+        parsed.christmasEvent && typeof parsed.christmasEvent === 'object'
+          ? {
+              wins:
+                typeof parsed.christmasEvent.wins === 'number' && parsed.christmasEvent.wins >= 0
+                  ? Math.floor(parsed.christmasEvent.wins)
+                  : 0,
+              packsOpened:
+                typeof parsed.christmasEvent.packsOpened === 'number' &&
+                parsed.christmasEvent.packsOpened >= 0
+                  ? Math.floor(parsed.christmasEvent.packsOpened)
+                  : 0,
+              weaknessHits:
+                typeof parsed.christmasEvent.weaknessHits === 'number' &&
+                parsed.christmasEvent.weaknessHits >= 0
+                  ? Math.floor(parsed.christmasEvent.weaknessHits)
+                  : 0,
+              claimed: Boolean(parsed.christmasEvent.claimed),
+            }
+          : defaults.christmasEvent,
     };
   } catch {
     return defaults;

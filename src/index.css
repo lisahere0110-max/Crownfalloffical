@@ -249,6 +249,22 @@
   will-change: transform;
 }
 
+@keyframes cf-auto-card-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.cf-auto-card-in {
+  animation: cf-auto-card-in 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .card-preserve-3d {
     transition: none;
@@ -259,7 +275,8 @@
   .cf-snowflake,
   .cf-crystal-flake,
   .cf-light-bulb,
-  .cf-santa-fly {
+  .cf-santa-fly,
+  .cf-auto-card-in {
     animation: none;
   }
   .cf-snowflake,

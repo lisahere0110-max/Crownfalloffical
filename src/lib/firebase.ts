@@ -21,6 +21,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
@@ -30,8 +31,12 @@ import {
   CardOverride,
   DEFAULT_GAME_CONFIG,
   LiveGameConfig,
+  ModerationTicketRecord,
   PackOverride,
   PlayerGrantRecord,
+  TicketCategory,
+  TicketStatus,
+  generateTicketId,
   normalizeGrantTargetKey,
   normalizeTargetKey,
 } from '../shared/moderation';
@@ -286,6 +291,7 @@ export async function checkPlayerGrantsInFirestore(
               typeof d.specialTokens === 'number' && d.specialTokens > 0
                 ? Math.floor(d.specialTokens)
                 : undefined,
+            grantPremium: Boolean(d.grantPremium) || undefined,
             cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
             cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
             note: String(d.note || ''),
@@ -337,6 +343,7 @@ export function subscribePlayerGrants(
             typeof d.specialTokens === 'number' && d.specialTokens > 0
               ? Math.floor(d.specialTokens)
               : undefined,
+          grantPremium: Boolean(d.grantPremium) || undefined,
           cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
           cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
           note: String(d.note || ''),
@@ -493,7 +500,8 @@ export async function saveGrantToFirestore(
   note: string,
   cardId = '',
   cardQty = 0,
-  specialTokens = 0
+  specialTokens = 0,
+  grantPremium = false
 ): Promise<PlayerGrantRecord> {
   const { uid } = await requireCloudAdmin();
   const targetKey = normalizeGrantTargetKey(targetName);
@@ -503,6 +511,7 @@ export async function saveGrantToFirestore(
   const cleanCardId = cardId.trim().slice(0, 80);
   const cleanCardQty = cleanCardId ? Math.max(1, Math.min(10, Math.round(cardQty || 1))) : 0;
   const cleanSpecialTokens = Math.max(0, Math.min(50, Math.round(specialTokens || 0)));
+  const cleanGrantPremium = Boolean(grantPremium);
   const record: PlayerGrantRecord = {
     grantId,
     targetKey,
@@ -511,6 +520,7 @@ export async function saveGrantToFirestore(
     gold: Math.max(0, Math.min(50000, Math.round(gold))),
     shards: Math.max(0, Math.min(50000, Math.round(shards))),
     ...(cleanSpecialTokens > 0 ? { specialTokens: cleanSpecialTokens } : {}),
+    ...(cleanGrantPremium ? { grantPremium: true } : {}),
     cardId: cleanCardId || undefined,
     cardQty: cleanCardQty || undefined,
     note: note.trim().slice(0, 160),
@@ -525,6 +535,7 @@ export async function saveGrantToFirestore(
       gold: record.gold,
       shards: record.shards,
       specialTokens: cleanSpecialTokens,
+      grantPremium: cleanGrantPremium,
       cardId: cleanCardId,
       cardQty: cleanCardQty,
       note: record.note,
@@ -613,6 +624,7 @@ export async function fetchAdminDashboardLists(): Promise<{
           typeof d.specialTokens === 'number' && d.specialTokens > 0
             ? Math.floor(d.specialTokens)
             : undefined,
+        grantPremium: Boolean(d.grantPremium) || undefined,
         cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
         cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
         note: String(d.note || ''),
@@ -705,6 +717,154 @@ export async function removeCloudAdminFromFirestore(targetUid: string): Promise<
   const path = `admins/${cleanUid}`;
   try {
     await deleteDoc(doc(db, 'admins', cleanUid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function submitModerationTicketToFirestore(input: {
+  ticketId?: string;
+  category: TicketCategory;
+  subject: string;
+  message: string;
+  senderName: string;
+  senderUid: string;
+  discordUserId?: string | null;
+  contact?: string;
+  targetPlayer?: string;
+  subType?: string;
+}): Promise<ModerationTicketRecord> {
+  const cleanId =
+    input.ticketId && /^[a-zA-Z0-9_\-]{6,80}$/.test(input.ticketId.trim())
+      ? input.ticketId.trim()
+      : generateTicketId();
+  const subject = input.subject.trim().slice(0, 100);
+  const message = input.message.trim().slice(0, 1000);
+  const senderName = (input.senderName.trim() || 'Duelist').slice(0, 40);
+  const senderUid = (input.senderUid.trim() || 'UNKNOWN').slice(0, 40);
+  const discordUserId = input.discordUserId ? input.discordUserId.trim().slice(0, 40) : '';
+  const contact = (input.contact || '').trim().slice(0, 100);
+  const targetPlayer = (input.targetPlayer || '').trim().slice(0, 60);
+  const subType = (input.subType || '').trim().slice(0, 60);
+
+  const payload: Record<string, unknown> = {
+    ticketId: cleanId,
+    category: input.category,
+    status: 'open',
+    subject,
+    message,
+    senderName,
+    senderUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (discordUserId) payload.discordUserId = discordUserId;
+  if (contact) payload.contact = contact;
+  if (targetPlayer) payload.targetPlayer = targetPlayer;
+  if (subType) payload.subType = subType;
+
+  const path = `moderation_tickets/${cleanId}`;
+  try {
+    await setDoc(doc(db, 'moderation_tickets', cleanId), payload);
+    const now = Date.now();
+    return {
+      ticketId: cleanId,
+      category: input.category,
+      status: 'open',
+      subject,
+      message,
+      senderName,
+      senderUid,
+      ...(discordUserId ? { discordUserId } : {}),
+      ...(contact ? { contact } : {}),
+      ...(targetPlayer ? { targetPlayer } : {}),
+      ...(subType ? { subType } : {}),
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchModerationTicketsFromFirestore(): Promise<ModerationTicketRecord[]> {
+  await requireCloudAdmin();
+  const path = 'moderation_tickets';
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'moderation_tickets'), orderBy('createdAt', 'desc'), limit(100))
+    );
+    const list: ModerationTicketRecord[] = [];
+    snap.forEach((s) => {
+      const d = s.data();
+      const createdAtMs =
+        d.createdAt && typeof d.createdAt.toMillis === 'function'
+          ? d.createdAt.toMillis()
+          : Date.now();
+      const updatedAtMs =
+        d.updatedAt && typeof d.updatedAt.toMillis === 'function'
+          ? d.updatedAt.toMillis()
+          : createdAtMs;
+      const category: TicketCategory =
+        d.category === 'player_report' ||
+        d.category === 'ban_appeal' ||
+        d.category === 'buy_premium'
+          ? d.category
+          : 'bug_report';
+      const status: TicketStatus =
+        d.status === 'in_review' || d.status === 'resolved' || d.status === 'dismissed'
+          ? d.status
+          : 'open';
+      list.push({
+        ticketId: String(d.ticketId || s.id),
+        category,
+        status,
+        subject: String(d.subject || ''),
+        message: String(d.message || ''),
+        senderName: String(d.senderName || 'Duelist'),
+        senderUid: String(d.senderUid || ''),
+        discordUserId: typeof d.discordUserId === 'string' && d.discordUserId ? d.discordUserId : undefined,
+        contact: typeof d.contact === 'string' && d.contact ? d.contact : undefined,
+        targetPlayer: typeof d.targetPlayer === 'string' && d.targetPlayer ? d.targetPlayer : undefined,
+        subType: typeof d.subType === 'string' && d.subType ? d.subType : undefined,
+        createdAtMs,
+        updatedAtMs,
+        handledBy: typeof d.handledBy === 'string' && d.handledBy ? d.handledBy : undefined,
+        adminNote: typeof d.adminNote === 'string' && d.adminNote ? d.adminNote : undefined,
+      });
+    });
+    return list;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function updateModerationTicketStatusInFirestore(
+  ticketId: string,
+  status: TicketStatus,
+  adminNote = ''
+): Promise<void> {
+  const { uid } = await requireCloudAdmin();
+  const cleanId = ticketId.trim();
+  const path = `moderation_tickets/${cleanId}`;
+  try {
+    await updateDoc(doc(db, 'moderation_tickets', cleanId), {
+      status,
+      adminNote: adminNote.trim().slice(0, 240),
+      handledBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteModerationTicketFromFirestore(ticketId: string): Promise<void> {
+  await requireCloudAdmin();
+  const cleanId = ticketId.trim();
+  const path = `moderation_tickets/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'moderation_tickets', cleanId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

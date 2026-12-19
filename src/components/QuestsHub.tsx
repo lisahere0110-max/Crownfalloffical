@@ -1,25 +1,42 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Coins, Gem, ShieldCheck, Copy, Check, KeyRound } from 'lucide-react';
+import { Award, CheckCircle2, Coins, Gem, ShieldCheck, Copy, Check, KeyRound, Gift, Clock, Bug, Flag, Scale, Crown } from 'lucide-react';
 import {
   BOT_CHALLENGERS,
   QUEST_LIST,
   getDuelistRank,
 } from '../shared/cards';
+import {
+  CHRISTMAS_EVENT_REWARD_GOLD,
+  CHRISTMAS_EVENT_REWARD_SHARDS,
+  CHRISTMAS_EVENT_TASKS,
+  getChristmasEventCountdown,
+  isChristmasEventActive,
+  isChristmasEventComplete,
+} from '../shared/seasonal';
 import { PlayerSave } from '../lib/storage';
 import { soundFx } from '../lib/audio';
+import { type TicketCategory } from '../shared/moderation';
 
 interface QuestsHubProps {
   save: PlayerSave;
   onClaimQuest: (questId: string, gold: number, shards: number) => void;
+  onClaimChristmasEvent?: () => void;
+  christmasEventActive?: boolean;
   onRedeemCode: (codeId: string, gold: number, shards: number) => boolean;
   onRenamePlayer: (nextName: string) => void;
+  onOpenSupport?: (tab: TicketCategory) => void;
+  onOpenProfile?: () => void;
 }
 
 export const QuestsHub: React.FC<QuestsHubProps> = ({
   save,
   onClaimQuest,
+  onClaimChristmasEvent,
+  christmasEventActive,
   onRedeemCode,
   onRenamePlayer,
+  onOpenSupport,
+  onOpenProfile,
 }) => {
   const [nameInput, setNameInput] = useState(save.playerName);
   const [uidCopied, setUidCopied] = useState(false);
@@ -143,6 +160,21 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
               </p>
             </div>
           </div>
+
+          {onOpenProfile && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                className="min-h-[38px] px-4 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/35 hover:border-amber-400 text-xs font-bold text-amber-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                <span>
+                  {save.isPremium ? 'Customize Premium Profile & Pet' : 'Open Profile & Premium Preview'}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Player UID + Rename Duelist */}
@@ -211,6 +243,97 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Christmas Event 2026 */}
+      {(typeof christmasEventActive === 'boolean' ? christmasEventActive : isChristmasEventActive()) &&
+        isChristmasEventActive() && (() => {
+          const ev = save.christmasEvent ?? {
+            wins: 0,
+            packsOpened: 0,
+            weaknessHits: 0,
+            claimed: false,
+          };
+          const countdown = getChristmasEventCountdown();
+          const complete = isChristmasEventComplete(ev);
+          const ready = complete && !ev.claimed;
+          return (
+            <div className="rounded-2xl bg-[var(--cf-surface)] border border-amber-400/40 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2
+                    style={{ fontFamily: 'var(--font-display)' }}
+                    className="text-xl font-bold text-white inline-flex items-center gap-2"
+                  >
+                    <Gift className="w-5 h-5 text-amber-400" aria-hidden="true" />
+                    <span>Christmas Gift Event</span>
+                  </h2>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Reward: <strong className="text-amber-300">Santa Claus Card</strong> +{' '}
+                    {CHRISTMAS_EVENT_REWARD_GOLD} Gold + {CHRISTMAS_EVENT_REWARD_SHARDS} Shards · Ends Jan 1, 2027
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/35 text-xs font-mono tabular-nums font-bold text-amber-200 self-start sm:self-center">
+                  <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  <span>{countdown.label}</span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {CHRISTMAS_EVENT_TASKS.map((task) => {
+                  const cur = Math.min(task.goal, ev[task.statKey] ?? 0);
+                  const pct = Math.round((cur / task.goal) * 100);
+                  const done = cur >= task.goal;
+                  return (
+                    <div
+                      key={task.id}
+                      className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className={done ? 'font-bold text-emerald-300' : 'font-bold text-white'}>
+                          {task.title}
+                        </span>
+                        <span className="font-mono tabular-nums text-slate-300">
+                          {cur}/{task.goal}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400">{task.description}</p>
+                      <div className="w-full h-1.5 rounded-full bg-black/50 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            done ? 'bg-emerald-400' : 'bg-amber-400'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end">
+                {ev.claimed ? (
+                  <span className="text-xs font-bold text-emerald-300 inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    Santa Card Claimed
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!ready || !onClaimChristmasEvent}
+                    onClick={() => {
+                      soundFx.playVictory();
+                      onClaimChristmasEvent?.();
+                    }}
+                    className="min-h-[42px] px-5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Gift className="w-4 h-4" aria-hidden="true" />
+                    <span>{ready ? 'Claim Santa Card Reward' : 'Complete All 3 Tasks'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Quests Section */}
       <div className="space-y-3">
@@ -371,6 +494,57 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
           })}
         </div>
       </div>
+
+      {/* Support, Reports, Ban Appeal & Buy Premium Console */}
+      {onOpenSupport && (
+        <div className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 space-y-3">
+          <div className="space-y-1">
+            <h2
+              style={{ fontFamily: 'var(--font-display)' }}
+              className="text-lg font-bold text-white"
+            >
+              Support, Reports &amp; Premium Console
+            </h2>
+            <p className="text-xs text-slate-400">
+              Need help, spotted a bug, want to report a player, appeal a ban, or request a Premium Console? Everything goes straight to our Moderation Hub.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenSupport('bug_report')}
+              className="min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-sky-400/35 text-xs font-semibold text-sky-200 hover:border-sky-300 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Bug className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Bug Report</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenSupport('player_report')}
+              className="min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-rose-400/35 text-xs font-semibold text-rose-200 hover:border-rose-300 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Flag className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Player Report</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenSupport('ban_appeal')}
+              className="min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/35 text-xs font-semibold text-amber-200 hover:border-amber-300 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Scale className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Ban Appeal</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenSupport('buy_premium')}
+              className="min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-fuchsia-400/35 text-xs font-semibold text-fuchsia-200 hover:border-fuchsia-300 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Crown className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Buy Premium</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

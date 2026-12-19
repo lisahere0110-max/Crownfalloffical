@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { PackageOpen, Sparkles, Coins, Eye, Layers, Gem, Crown, Lock } from 'lucide-react';
 import {
   BOOSTER_PACKS,
@@ -20,25 +20,6 @@ import {
 } from '../shared/moderation';
 import { EnergyBadge, TradingCard } from './TradingCard';
 import { soundFx } from '../lib/audio';
-import quincyArtUrl from '../assets/images/quincy_anime_boy_1797643751475.jpg';
-import saraArtUrl from '../assets/images/sara_anime_girl_1797643750979.jpg';
-import alphaArtUrl from '../assets/images/alpha_sleek_crimson_1797672611550.jpg';
-import ramboArtUrl from '../assets/images/rambo_sleek_amber_1797672611982.jpg';
-import zyonArtUrl from '../assets/images/zyon_dark_anime_1797672285690.jpg';
-import abiiArtUrl from '../assets/images/abii_dark_anime_1797672286509.jpg';
-import macArtUrl from '../assets/images/mac_cool_boy_1797678613383.jpg';
-import kenArtUrl from '../assets/images/ken_cute_anime_1797677424497.jpg';
-
-const SPECIAL_PORTRAIT_URLS: Record<string, string> = {
-  'quincy-sovereign': quincyArtUrl,
-  'sara-lumina': saraArtUrl,
-  'mac-celestia': macArtUrl,
-  'alpha-eclipse': alphaArtUrl,
-  'rambo-obsidian': ramboArtUrl,
-  'zyon-stormblade': zyonArtUrl,
-  'abii-phantom': abiiArtUrl,
-  'ken-cloudpuff': kenArtUrl,
-};
 
 interface PackOpenerProps {
   gold: number;
@@ -74,6 +55,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
   const [newFlags, setNewFlags] = useState<boolean[]>([]);
   const [earnedShards, setEarnedShards] = useState(0);
   const [isRipping, setIsRipping] = useState(false);
+  const [specialSlideIdx, setSpecialSlideIdx] = useState(0);
 
   const effectiveSelected = getEffectivePackConfig(selectedPack, gameConfig, packOverrides);
   const packsUntilGuaranteed = Math.max(1, effectiveSelected.pityThreshold - pityCounter);
@@ -81,6 +63,17 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
     () => SPECIAL_PACK_DEF.cardIds.map((id) => CARD_BY_ID[id]).filter(Boolean),
     []
   );
+
+  useEffect(() => {
+    if (specialCards.length < 2 || pulledCards !== null) return;
+    const timer = window.setInterval(() => {
+      setSpecialSlideIdx((prev) => (prev + 1) % specialCards.length);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [specialCards.length, pulledCards]);
+
+  const safeSpecialIdx = specialCards.length > 0 ? specialSlideIdx % specialCards.length : 0;
+  const activeSpecialCard = specialCards[safeSpecialIdx];
 
   const disabledCardSet = useMemo(() => {
     const s = new Set<string>();
@@ -230,88 +223,92 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
             aria-label="Special Pack"
             className="rounded-2xl bg-[#181529] border border-fuchsia-400/40 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center shadow-[0_20px_50px_-20px_rgba(192,132,252,0.3)]"
           >
-            <div className="lg:col-span-7 space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-fuchsia-300">
-                <Crown className="w-4 h-4 text-fuchsia-400" aria-hidden="true" />
-                <span>Admin-Token Exclusive · 1 Special Card Per Pack</span>
-              </div>
-              <h2
-                style={{ fontFamily: 'var(--font-display)' }}
-                className="text-2xl sm:text-3xl font-bold text-white"
-              >
-                {SPECIAL_PACK_DEF.name}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
-                Contains all <strong className="text-white">8 Special Cards</strong> (Quincy, Sara,
-                Mac, Alpha, Rambo, Zyon, Abii &amp; Ken). Each opening costs{' '}
-                <strong className="text-fuchsia-300">
-                  {SPECIAL_PACK_TOKEN_COST} Special Token
-                </strong>{' '}
-                and awards <strong className="text-white">exactly 1 Special Card</strong>. Only
-                admins can grant Special Tokens via your Mailbox.
-              </p>
+            {/* Auto-Swiping Special Card Display (card only, no manual swipe) */}
+            <div className="lg:col-span-5 flex flex-col items-center justify-center gap-3 overflow-hidden py-1">
+              {activeSpecialCard && (
+                <div
+                  key={activeSpecialCard.id}
+                  className="w-full max-w-[260px] flex justify-center cf-auto-card-in pointer-events-none select-none"
+                >
+                  <TradingCard
+                    card={activeSpecialCard}
+                    size="md"
+                    isFlipped={false}
+                    interactiveTilt={false}
+                    autoShimmer={true}
+                    badgeText="SPECIAL"
+                    cardOverrides={cardOverrides}
+                  />
+                </div>
+              )}
 
-              {/* 8 Special Cards Preview Strip */}
-              <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
-                {specialCards.map((c) => {
-                  const owned = (collection[c.id] ?? 0) > 0;
-                  return (
-                    <div
-                      key={c.id}
-                      className={`rounded-xl bg-[#0D0F1B] border overflow-hidden ${
-                        owned ? 'border-emerald-400/45' : 'border-white/15'
-                      }`}
-                    >
-                      <div className="aspect-[3/4] overflow-hidden bg-[#090D16]">
-                        <img
-                          src={SPECIAL_PORTRAIT_URLS[c.id]}
-                          alt={c.name}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      </div>
-                      <p className="px-1.5 py-1 text-[10px] font-bold text-white text-center truncate">
-                        {c.name}
-                      </p>
-                    </div>
-                  );
-                })}
+              {/* Non-interactive slide indicator dots */}
+              <div className="flex items-center justify-center gap-1.5" aria-hidden="true">
+                {specialCards.map((c, idx) => (
+                  <span
+                    key={c.id}
+                    className={`h-1.5 rounded-full transition-all duration-300 ${
+                      idx === safeSpecialIdx ? 'w-5 bg-fuchsia-400' : 'w-1.5 bg-white/25'
+                    }`}
+                  />
+                ))}
               </div>
             </div>
 
-            <div className="lg:col-span-5 flex flex-col items-center lg:items-end justify-center gap-3">
-              <div className="rounded-xl bg-[#0D0F1B] border border-fuchsia-400/30 px-4 py-3 text-center lg:text-right w-full max-w-[300px]">
-                <p className="text-[11px] text-slate-400">Your Special Tokens</p>
-                <p className="font-mono tabular-nums text-2xl font-bold text-fuchsia-300 inline-flex items-center gap-2 mt-0.5">
-                  <Crown className="w-5 h-5 text-fuchsia-400" aria-hidden="true" />
-                  <span>{specialTokens}</span>
-                </p>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Cost: {SPECIAL_PACK_TOKEN_COST} Special Token · Pull: 1 Special Card
+            <div className="lg:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left space-y-4">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-fuchsia-300">
+                  <Crown className="w-4 h-4 text-fuchsia-400" aria-hidden="true" />
+                  <span>Admin-Token Exclusive · 1 Special Card Per Pack</span>
+                </div>
+                <h2
+                  style={{ fontFamily: 'var(--font-display)' }}
+                  className="text-2xl sm:text-3xl font-bold text-white"
+                >
+                  {SPECIAL_PACK_DEF.name}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
+                  Contains all <strong className="text-white">10 Special Cards</strong> (Quincy,
+                  Sara, Mac, Alpha, Rambo, Zyon, Abii, Ken, Pavanai &amp; Ira). Each opening costs{' '}
+                  <strong className="text-fuchsia-300">
+                    {SPECIAL_PACK_TOKEN_COST} Special Token
+                  </strong>{' '}
+                  and awards <strong className="text-white">exactly 1 Special Card</strong>.
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleOpenSpecialPack}
-                disabled={specialTokens < SPECIAL_PACK_TOKEN_COST || isRipping}
-                className="min-h-[48px] w-full max-w-[300px] px-6 rounded-xl bg-fuchsia-500 text-slate-950 text-sm font-bold hover:bg-fuchsia-400 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                {specialTokens < SPECIAL_PACK_TOKEN_COST ? (
-                  <>
-                    <Lock className="w-4 h-4" aria-hidden="true" />
-                    <span>Needs Admin Special Token</span>
-                  </>
-                ) : (
-                  <>
-                    <Crown className="w-4 h-4" aria-hidden="true" />
-                    <span>
-                      {isRipping
-                        ? 'Opening Special Pack...'
-                        : `Open Special Pack (${SPECIAL_PACK_TOKEN_COST} Token)`}
-                    </span>
-                  </>
-                )}
-              </button>
+              <div className="flex flex-col sm:flex-row items-center gap-3 w-full max-w-md lg:max-w-none">
+                <div className="rounded-xl bg-[#0D0F1B] border border-fuchsia-400/30 px-4 py-2.5 text-center sm:text-left w-full sm:w-auto">
+                  <p className="text-[11px] text-slate-400">Your Special Tokens</p>
+                  <p className="font-mono tabular-nums text-xl font-bold text-fuchsia-300 inline-flex items-center gap-1.5 mt-0.5">
+                    <Crown className="w-4 h-4 text-fuchsia-400" aria-hidden="true" />
+                    <span>{specialTokens}</span>
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleOpenSpecialPack}
+                  disabled={specialTokens < SPECIAL_PACK_TOKEN_COST || isRipping}
+                  className="min-h-[48px] w-full sm:w-auto sm:flex-1 max-w-[300px] px-6 rounded-xl bg-fuchsia-500 text-slate-950 text-sm font-bold hover:bg-fuchsia-400 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {specialTokens < SPECIAL_PACK_TOKEN_COST ? (
+                    <>
+                      <Lock className="w-4 h-4" aria-hidden="true" />
+                      <span>Needs Admin Special Token</span>
+                    </>
+                  ) : (
+                    <>
+                      <Crown className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {isRipping
+                          ? 'Opening Special Pack...'
+                          : `Open Special Pack (${SPECIAL_PACK_TOKEN_COST} Token)`}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </section>
 

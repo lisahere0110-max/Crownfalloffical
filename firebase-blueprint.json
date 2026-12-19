@@ -187,6 +187,19 @@
         "shards": {
           "type": "number"
         },
+        "specialTokens": {
+          "type": "number"
+        },
+        "grantPremium": {
+          "type": "boolean"
+        },
+        "cardId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "cardQty": {
+          "type": "number"
+        },
         "note": {
           "type": "string",
           "maxLength": 160
@@ -270,6 +283,85 @@
         }
       },
       "required": ["uid", "email", "addedBy", "createdAt"]
+    },
+    "ModerationTicket": {
+      "title": "ModerationTicket",
+      "description": "Player-submitted bug report, player report, ban appeal, or premium console inquiry visible strictly to admins.",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bug_report", "player_report", "ban_appeal", "buy_premium"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "in_review", "resolved", "dismissed"]
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "senderName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "discordUserId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "contact": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "targetPlayer": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "subType": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "handledBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ticketId",
+        "category",
+        "status",
+        "subject",
+        "message",
+        "senderName",
+        "senderUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -300,6 +392,10 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Registered admin user documents."
+    },
+    "/moderation_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/ModerationTicket" },
+      "description": "Player bug reports, player reports, ban appeals, and premium console purchase requests."
     }
   }
 }

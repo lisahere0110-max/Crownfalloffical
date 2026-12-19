@@ -15,6 +15,7 @@ import {
   Heart,
   BookOpen,
   X,
+  Crown,
 } from 'lucide-react';
 import {
   ALL_ELEMENTS,
@@ -30,8 +31,13 @@ import {
   type CombatElement,
   type GameCard,
 } from '../shared/cards';
-import { type CardOverride, getEffectiveCardStats } from '../shared/moderation';
+import {
+  type CardOverride,
+  type PlayerProfileConfig,
+  getEffectiveCardStats,
+} from '../shared/moderation';
 import { EnergyBadge } from './TradingCard';
+import { CompanionPetArt } from './CompanionPetArt';
 import { soundFx } from '../lib/audio';
 
 const MAX_LEADER_HP = 300;
@@ -88,6 +94,8 @@ interface RoomView {
 interface BattleArenaProps {
   playerName: string;
   playerUid: string;
+  isPremium?: boolean;
+  profile?: PlayerProfileConfig;
   deck: string[];
   cardLevels: Record<string, number>;
   cardOverrides: Record<string, CardOverride>;
@@ -353,6 +361,8 @@ const ArenaLaneCard: React.FC<{
 export const BattleArena: React.FC<BattleArenaProps> = ({
   playerName,
   playerUid,
+  isPremium = false,
+  profile,
   deck,
   cardLevels,
   cardOverrides,
@@ -1382,12 +1392,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       {/* Player Leader HP, Mana & CLASH Button */}
       <div className="rounded-2xl bg-[#141B29] border border-white/10 p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex-1 min-w-[160px] space-y-1">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-white inline-flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-              <span className="font-mono tabular-nums text-amber-300">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-white inline-flex items-center gap-1.5 min-w-0">
+              {isPremium && profile?.petId && profile.petId !== 'none' ? (
+                <CompanionPetArt petId={profile.petId} size="sm" className="!w-5 !h-5 shrink-0" />
+              ) : isPremium ? (
+                <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              ) : null}
+              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+              <span className="font-mono tabular-nums text-amber-300 shrink-0">
                 {self.mana}/{self.maxMana} Energy
               </span>
+              {isPremium && (
+                <span className="hidden sm:inline text-[11px] text-fuchsia-300 font-semibold truncate">
+                  · {profile?.title || 'Premium'}
+                </span>
+              )}
             </span>
             <span className="relative font-mono tabular-nums font-bold text-emerald-300">
               {lanePopups['self-leader'] && (

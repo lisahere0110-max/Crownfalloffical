@@ -20,13 +20,19 @@ import {
   isValidPlayerUid,
   normalizeGrantTargetKey,
   normalizeTargetKey,
+  TICKET_CATEGORIES,
+  TICKET_STATUSES,
+  generateTicketId,
   type BanRecord,
   type CardOverride,
   type LiveGameConfig,
   type LiveRoomSummary,
+  type ModerationTicketRecord,
   type OnlinePlayerSummary,
   type PackOverride,
   type PlayerGrantRecord,
+  type TicketCategory,
+  type TicketStatus,
 } from './src/shared/moderation.ts';
 import { getChristmasWishMail } from './src/shared/seasonal.ts';
 
@@ -117,6 +123,9 @@ let serverCardOverrides: Record<string, CardOverride> = {};
 let serverPackOverrides: Record<string, PackOverride> = {};
 const serverBans = new Map<string, BanRecord>();
 const serverGrants = new Map<string, PlayerGrantRecord>();
+const serverTickets = new Map<string, ModerationTicketRecord>();
+const ticketSubmitAttempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_SERVER_TICKETS = 500;
 let claimedPasscodeHash: { salt: string; hash: string } | null = null;
 const failedLoginAttempts = new Map<string, { count: number; resetAt: number }>();
 
@@ -1198,6 +1207,138 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // === PUBLIC SUPPORT / REPORTS / APPEALS / PREMIUM CONSOLE INQUIRIES ===
+  app.post('/api/tickets/submit', (req, res) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const bucket = ticketSubmitAttempts.get(ip);
+    if (!bucket || now > bucket.resetAt) {
+      ticketSubmitAttempts.set(ip, { count: 1, resetAt: now + 10 * 60_000 });
+    } else if (bucket.count >= 8) {
+      res.status(429).json({
+        error: 'Too many submissions. Please wait a few minutes before sending another message.',
+      });
+      return;
+    } else {
+      bucket.count += 1;
+    }
+
+    const body = req.body ?? {};
+    const category =
+      typeof body.category === 'string' &&
+      (TICKET_CATEGORIES as readonly string[]).includes(body.category)
+        ? (body.category as TicketCategory)
+        : null;
+    if (!category) {
+      res.status(400).json({ error: 'Invalid report category.' });
+      return;
+    }
+
+    const subject = typeof body.subject === 'string' ? body.subject.trim().slice(0, 100) : '';
+    const message = typeof body.message === 'string' ? body.message.trim().slice(0, 1000) : '';
+    if (subject.length < 3 || message.length < 5) {
+      res.status(400).json({
+        error: 'Please enter a short subject (3+ chars) and message (5+ chars).',
+      });
+      return;
+    }
+
+    const senderName =
+      typeof body.senderName === 'string' && body.senderName.trim()
+        ? body.senderName.trim().slice(0, 40)
+        : 'Duelist';
+    const senderUid =
+      typeof body.senderUid === 'string' && body.senderUid.trim()
+        ? body.senderUid.trim().slice(0, 40)
+        : 'UNKNOWN';
+    const discordUserId =
+      typeof body.discordUserId === 'string' ? body.discordUserId.trim().slice(0, 40) : '';
+    const contact = typeof body.contact === 'string' ? body.contact.trim().slice(0, 100) : '';
+    const targetPlayer =
+      typeof body.targetPlayer === 'string' ? body.targetPlayer.trim().slice(0, 60) : '';
+    const subType = typeof body.subType === 'string' ? body.subType.trim().slice(0, 60) : '';
+
+    const rawTicketId = typeof body.ticketId === 'string' ? body.ticketId.trim() : '';
+    const ticketId =
+      rawTicketId && /^tkt_[a-zA-Z0-9_\-]{6,60}$/.test(rawTicketId)
+        ? rawTicketId
+        : generateTicketId();
+
+    if (serverTickets.size >= MAX_SERVER_TICKETS) {
+      const oldestKey = serverTickets.keys().next().value;
+      if (oldestKey) serverTickets.delete(oldestKey);
+    }
+
+    const record: ModerationTicketRecord = {
+      ticketId,
+      category,
+      status: 'open',
+      subject,
+      message,
+      senderName,
+      senderUid,
+      ...(discordUserId ? { discordUserId } : {}),
+      ...(contact ? { contact } : {}),
+      ...(targetPlayer ? { targetPlayer } : {}),
+      ...(subType ? { subType } : {}),
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+    serverTickets.set(ticketId, record);
+
+    res.json({ ok: true, ticketId, createdAtMs: now });
+  });
+
+  app.get('/api/admin/tickets', requireAdminAuth, (_req, res) => {
+    const tickets = Array.from(serverTickets.values()).sort(
+      (a, b) => b.createdAtMs - a.createdAtMs
+    );
+    res.json({ tickets });
+  });
+
+  app.post('/api/admin/tickets/:id/status', requireAdminAuth, (req: AdminRequest, res) => {
+    const ticketId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!ticketId || !/^[a-zA-Z0-9_\-]{4,80}$/.test(ticketId)) {
+      res.status(400).json({ error: 'Invalid ticket ID.' });
+      return;
+    }
+    const status =
+      typeof req.body?.status === 'string' &&
+      (TICKET_STATUSES as readonly string[]).includes(req.body.status)
+        ? (req.body.status as TicketStatus)
+        : null;
+    if (!status) {
+      res.status(400).json({ error: 'Invalid ticket status.' });
+      return;
+    }
+    const adminNote =
+      typeof req.body?.adminNote === 'string' ? req.body.adminNote.trim().slice(0, 240) : '';
+    const existing = serverTickets.get(ticketId);
+    if (!existing) {
+      res.json({ ok: true, updated: false });
+      return;
+    }
+    const updated: ModerationTicketRecord = {
+      ...existing,
+      status,
+      adminNote: adminNote || existing.adminNote,
+      handledBy: req.adminActor || 'Admin',
+      updatedAtMs: Date.now(),
+    };
+    serverTickets.set(ticketId, updated);
+    res.json({ ok: true, updated: true, ticket: updated });
+  });
+
+  app.delete('/api/admin/tickets/:id', requireAdminAuth, (req, res) => {
+    const ticketId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!ticketId || !/^[a-zA-Z0-9_\-]{4,80}$/.test(ticketId)) {
+      res.status(400).json({ error: 'Invalid ticket ID.' });
+      return;
+    }
+    serverTickets.delete(ticketId);
+    res.json({ ok: true });
+  });
+
   app.post('/api/admin/sync', requireAdminAuth, (req, res) => {
     const body = req.body ?? {};
     let grantDeliveredCount = 0;
@@ -1252,7 +1393,11 @@ async function startServer() {
       const cardQty = validCardId
         ? Math.max(1, Math.min(10, Math.round(Number(raw.cardQty) || 1)))
         : 0;
-      if (targetKey && (gold > 0 || shards > 0 || specialTokens > 0 || (validCardId && cardQty > 0))) {
+      const grantPremium = Boolean(raw.grantPremium);
+      if (
+        targetKey &&
+        (gold > 0 || shards > 0 || specialTokens > 0 || grantPremium || (validCardId && cardQty > 0))
+      ) {
         const sanitized: PlayerGrantRecord = {
           grantId:
             typeof raw.grantId === 'string' && raw.grantId.trim()
@@ -1268,6 +1413,7 @@ async function startServer() {
           gold,
           shards,
           ...(specialTokens > 0 ? { specialTokens } : {}),
+          ...(grantPremium ? { grantPremium: true } : {}),
           ...(validCardId ? { cardId: validCardId, cardQty } : {}),
           note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 160) : '',
           active: raw.active !== false,

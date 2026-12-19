@@ -30,6 +30,7 @@ import {
   getSalvageValue,
   getUpgradeCost,
   isSpecialCardId,
+  isEventCardId,
   type CombatElement,
 } from '../shared/cards';
 import { type CardOverride, getEffectiveCardStats } from '../shared/moderation';
@@ -447,6 +448,11 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                         Salvage Extra (+{salvageVal}S)
                       </button>
                     )}
+                  </div>
+                ) : isEventCardId(card.id) ? (
+                  <div className="w-full min-h-[38px] rounded-xl bg-[#241b11] border border-amber-400/40 text-[11px] font-semibold text-amber-300 inline-flex items-center justify-center gap-1.5 px-2 text-center">
+                    <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Event Exclusive</span>
                   </div>
                 ) : isSpecialCardId(card.id) ? (
                   <div className="w-full min-h-[38px] rounded-xl bg-[#181529] border border-fuchsia-400/35 text-[11px] font-semibold text-fuchsia-300 inline-flex items-center justify-center gap-1.5 px-2 text-center">

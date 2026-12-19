@@ -20,6 +20,8 @@ import {
   Mail,
   X,
   Crown,
+  LifeBuoy,
+  User as UserIcon,
 } from 'lucide-react';
 import {
   CARD_BY_ID,
@@ -27,6 +29,7 @@ import {
   GameCard,
   MAX_CARD_LEVEL,
   isSpecialCardId,
+  isEventCardId,
 } from './shared/cards';
 import {
   BanRecord,
@@ -35,6 +38,8 @@ import {
   LiveGameConfig,
   PackOverride,
   PlayerGrantRecord,
+  PlayerProfileConfig,
+  TicketCategory,
   isBanCurrentlyActive,
 } from './shared/moderation';
 import { loadPlayerSave, savePlayerData, PlayerSave } from './lib/storage';
@@ -57,8 +62,19 @@ import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { TutorialOverlay, type TutorialTab } from './components/TutorialOverlay';
 import { MailboxModal } from './components/MailboxModal';
+import { SupportHubModal } from './components/SupportHubModal';
+import { ProfileModal } from './components/ProfileModal';
 import { ChristmasBackdrop, ChristmasStringLights } from './components/ChristmasDecor';
-import { getChristmasWishMail, isChristmasThemeActive } from './shared/seasonal';
+import {
+  CHRISTMAS_EVENT_CARD_ID,
+  CHRISTMAS_EVENT_REWARD_GOLD,
+  CHRISTMAS_EVENT_REWARD_SHARDS,
+  CHRISTMAS_EVENT_REWARD_XP,
+  getChristmasWishMail,
+  isChristmasEventActive,
+  isChristmasEventComplete,
+  isChristmasThemeActive,
+} from './shared/seasonal';
 
 type AppTab = 'home' | 'battle' | 'packs' | 'binder' | 'quests';
 
@@ -114,7 +130,13 @@ export default function App() {
   const [dismissedBanner, setDismissedBanner] = useState('');
   const [toastNotice, setToastNotice] = useState<string | null>(null);
   const [mailboxOpen, setMailboxOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [supportTab, setSupportTab] = useState<TicketCategory>('bug_report');
+  const [profileOpen, setProfileOpen] = useState(false);
   const [christmasActive, setChristmasActive] = useState<boolean>(() => isChristmasThemeActive());
+  const [christmasEventActive, setChristmasEventActive] = useState<boolean>(() =>
+    isChristmasEventActive()
+  );
 
   // Onboarding Tutorial State
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(
@@ -155,11 +177,12 @@ export default function App() {
     const goldVal = Math.max(0, Math.round(Number(g.gold) || 0));
     const shardsVal = Math.max(0, Math.round(Number(g.shards) || 0));
     const tokensVal = Math.max(0, Math.min(50, Math.round(Number(g.specialTokens) || 0)));
+    const premVal = g.grantPremium ? 1 : 0;
     const cardId = g.cardId && CARD_BY_ID[g.cardId] ? g.cardId : '';
     const cardQty = cardId ? Math.max(1, Math.min(10, Math.round(Number(g.cardQty) || 1))) : 0;
     const note = (g.note || '').trim().toLowerCase();
     const kind = g.kind || 'gift';
-    return `${g.grantId}|${kind}|${goldVal}|${shardsVal}|${tokensVal}|${cardId}|${cardQty}|${note}`;
+    return `${g.grantId}|${kind}|${goldVal}|${shardsVal}|${tokensVal}|${premVal}|${cardId}|${cardQty}|${note}`;
   };
 
   const recentGrantSigsRef = useRef<Map<string, number>>(new Map());
@@ -250,12 +273,14 @@ export default function App() {
         const validCardQty = validCardId
           ? Math.max(1, Math.min(10, Math.round(Number(g.cardQty) || 1)))
           : undefined;
+        const hasPremium = Boolean(g.grantPremium);
         const isWish = g.kind === 'wish' && Boolean(g.message && g.message.trim());
         if (
           !isWish &&
           goldVal === 0 &&
           shardsVal === 0 &&
           specialTokensVal === 0 &&
+          !hasPremium &&
           !validCardId
         ) {
           continue;
@@ -266,6 +291,7 @@ export default function App() {
           gold: goldVal,
           shards: shardsVal,
           specialTokens: specialTokensVal > 0 ? specialTokensVal : undefined,
+          grantPremium: hasPremium || undefined,
           cardId: validCardId,
           cardQty: validCardQty,
           kind: isWish ? 'wish' : g.kind,
@@ -333,17 +359,30 @@ export default function App() {
     const cardQty = card ? Math.max(1, grant.cardQty || 1) : 0;
 
     const tokenGain = Math.max(0, Math.round(grant.specialTokens || 0));
+    const unlocksPremium = Boolean(grant.grantPremium);
 
     setSave((prev) => {
       const nextCollection = { ...prev.collection };
       if (card) {
         nextCollection[card.id] = (nextCollection[card.id] ?? 0) + cardQty;
       }
+      const nextProfile = unlocksPremium
+        ? {
+            ...prev.profile,
+            bannerId:
+              prev.profile.bannerId === 'default' ? ('starlight' as const) : prev.profile.bannerId,
+            frameId:
+              prev.profile.frameId === 'default' ? ('golden_crown' as const) : prev.profile.frameId,
+            petId: prev.profile.petId === 'none' ? ('astral_kitsune' as const) : prev.profile.petId,
+          }
+        : prev.profile;
       return {
         ...prev,
         gold: prev.gold + Math.max(0, Math.round(grant.gold || 0)),
         shards: prev.shards + Math.max(0, Math.round(grant.shards || 0)),
         specialTokens: prev.specialTokens + tokenGain,
+        isPremium: prev.isPremium || unlocksPremium,
+        profile: nextProfile,
         collection: nextCollection,
         claimedGrants: [...new Set([...prev.claimedGrants, claimKey])],
         mailbox: prev.mailbox.filter((m) => {
@@ -354,6 +393,7 @@ export default function App() {
     });
 
     const parts: string[] = [];
+    if (unlocksPremium) parts.push('Premium Profile & Astral Kitsune Pet');
     if (grant.gold > 0) parts.push(`+${grant.gold} Gold`);
     if (grant.shards > 0) parts.push(`+${grant.shards} Shards`);
     if (tokenGain > 0)
@@ -373,6 +413,7 @@ export default function App() {
     let totalShards = 0;
     let totalTokens = 0;
     let totalCards = 0;
+    let unlocksPremium = false;
     const addedKeys: string[] = [];
 
     for (const grant of save.mailbox) {
@@ -383,6 +424,7 @@ export default function App() {
       totalGold += Math.max(0, Math.round(grant.gold || 0));
       totalShards += Math.max(0, Math.round(grant.shards || 0));
       totalTokens += Math.max(0, Math.round(grant.specialTokens || 0));
+      if (grant.grantPremium) unlocksPremium = true;
       if (grant.cardId && CARD_BY_ID[grant.cardId]) {
         totalCards += Math.max(1, grant.cardQty || 1);
       }
@@ -396,11 +438,23 @@ export default function App() {
           nextCollection[grant.cardId] = (nextCollection[grant.cardId] ?? 0) + qty;
         }
       }
+      const nextProfile = unlocksPremium
+        ? {
+            ...prev.profile,
+            bannerId:
+              prev.profile.bannerId === 'default' ? ('starlight' as const) : prev.profile.bannerId,
+            frameId:
+              prev.profile.frameId === 'default' ? ('golden_crown' as const) : prev.profile.frameId,
+            petId: prev.profile.petId === 'none' ? ('astral_kitsune' as const) : prev.profile.petId,
+          }
+        : prev.profile;
       return {
         ...prev,
         gold: prev.gold + totalGold,
         shards: prev.shards + totalShards,
         specialTokens: prev.specialTokens + totalTokens,
+        isPremium: prev.isPremium || unlocksPremium,
+        profile: nextProfile,
         collection: nextCollection,
         claimedGrants: [...new Set([...prev.claimedGrants, ...addedKeys])],
         mailbox: [],
@@ -408,6 +462,7 @@ export default function App() {
     });
 
     const parts: string[] = [];
+    if (unlocksPremium) parts.push('Premium Profile & Pets');
     if (totalGold > 0) parts.push(`+${totalGold} Gold`);
     if (totalShards > 0) parts.push(`+${totalShards} Shards`);
     if (totalTokens > 0)
@@ -505,13 +560,15 @@ export default function App() {
     }
   }, [mailboxOpen, checkPlayerModerationStatus]);
 
-  // Sync seasonal Christmas theme class on <html> and auto-deliver Christmas Day wish (Dec 25–26)
+  // Sync seasonal Christmas theme class, Christmas Event window (ends Jan 1, 2027), and Day wish (Dec 25–26)
   useEffect(() => {
     const syncSeasonalState = () => {
-      const active = isChristmasThemeActive(new Date());
+      const now = new Date();
+      const active = isChristmasThemeActive(now);
       setChristmasActive(active);
+      setChristmasEventActive(isChristmasEventActive(now));
       document.documentElement.classList.toggle('theme-christmas', active);
-      const wish = getChristmasWishMail(new Date());
+      const wish = getChristmasWishMail(now);
       if (wish) {
         claimGrantsIfNew([wish]);
       }
@@ -648,11 +705,19 @@ export default function App() {
     bonusShards: number,
     pulledChase: boolean
   ) => {
+    const eventLive = isChristmasEventActive(new Date());
     setSave((prev) => {
       const nextCollection = { ...prev.collection };
       for (const c of cards) {
         nextCollection[c.id] = (nextCollection[c.id] ?? 0) + 1;
       }
+      const nextEvent =
+        eventLive && !prev.christmasEvent.claimed
+          ? {
+              ...prev.christmasEvent,
+              packsOpened: prev.christmasEvent.packsOpened + 1,
+            }
+          : prev.christmasEvent;
       return {
         ...prev,
         gold: Math.max(0, prev.gold - cost),
@@ -661,13 +726,22 @@ export default function App() {
         pityCounter: pulledChase ? 0 : prev.pityCounter + 1,
         packsOpened: prev.packsOpened + 1,
         collection: nextCollection,
+        christmasEvent: nextEvent,
       };
     });
   };
 
   const handleSpecialPackOpened = (card: GameCard, tokenCost: number, bonusShards: number) => {
+    const eventLive = isChristmasEventActive(new Date());
     setSave((prev) => {
       if (prev.specialTokens < tokenCost) return prev;
+      const nextEvent =
+        eventLive && !prev.christmasEvent.claimed
+          ? {
+              ...prev.christmasEvent,
+              packsOpened: prev.christmasEvent.packsOpened + 1,
+            }
+          : prev.christmasEvent;
       return {
         ...prev,
         specialTokens: prev.specialTokens - tokenCost,
@@ -678,11 +752,13 @@ export default function App() {
           ...prev.collection,
           [card.id]: (prev.collection[card.id] ?? 0) + 1,
         },
+        christmasEvent: nextEvent,
       };
     });
   };
 
   const handleMatchFinished = (won: boolean, rewardGold: number, challengerId?: string) => {
+    const eventLive = isChristmasEventActive(new Date());
     setSave((prev) => ({
       ...prev,
       gold: prev.gold + rewardGold,
@@ -693,6 +769,13 @@ export default function App() {
         won && challengerId && !prev.defeatedBosses.includes(challengerId)
           ? [...prev.defeatedBosses, challengerId]
           : prev.defeatedBosses,
+      christmasEvent:
+        won && eventLive && !prev.christmasEvent.claimed
+          ? {
+              ...prev.christmasEvent,
+              wins: prev.christmasEvent.wins + 1,
+            }
+          : prev.christmasEvent,
     }));
   };
 
@@ -725,7 +808,7 @@ export default function App() {
   };
 
   const handleCraftCard = (cardId: string, cost: number) => {
-    if (isSpecialCardId(cardId)) return;
+    if (isSpecialCardId(cardId) || isEventCardId(cardId)) return;
     setSave((prev) => {
       if (prev.shards < cost) return prev;
       return {
@@ -784,6 +867,37 @@ export default function App() {
         claimedQuests: [...prev.claimedQuests, questId],
       };
     });
+  };
+
+  const handleClaimChristmasEvent = () => {
+    if (!isChristmasEventActive(new Date())) {
+      setChristmasEventActive(false);
+      setToastNotice('The Christmas Gift Event has ended.');
+      return;
+    }
+    if (save.christmasEvent.claimed || !isChristmasEventComplete(save.christmasEvent)) return;
+    setSave((prev) => {
+      if (prev.christmasEvent.claimed || !isChristmasEventComplete(prev.christmasEvent)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        gold: prev.gold + CHRISTMAS_EVENT_REWARD_GOLD,
+        shards: prev.shards + CHRISTMAS_EVENT_REWARD_SHARDS,
+        xp: prev.xp + CHRISTMAS_EVENT_REWARD_XP,
+        collection: {
+          ...prev.collection,
+          [CHRISTMAS_EVENT_CARD_ID]: (prev.collection[CHRISTMAS_EVENT_CARD_ID] ?? 0) + 1,
+        },
+        christmasEvent: {
+          ...prev.christmasEvent,
+          claimed: true,
+        },
+      };
+    });
+    setToastNotice(
+      `Merry Christmas! You claimed Santa Claus + ${CHRISTMAS_EVENT_REWARD_GOLD} Gold + ${CHRISTMAS_EVENT_REWARD_SHARDS} Shards!`
+    );
   };
 
   const handleRedeemCode = (codeId: string, gold: number, shards: number): boolean => {
@@ -966,6 +1080,18 @@ export default function App() {
                 {item.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setSupportTab('bug_report');
+                setSupportOpen(true);
+              }}
+              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                supportOpen ? 'text-amber-300 font-semibold' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Support
+            </button>
           </nav>
 
           {/* Right Currencies & Quick Controls */}
@@ -1015,6 +1141,25 @@ export default function App() {
                   {save.mailbox.length}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              aria-label="Open Duelist Profile"
+              className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                save.isPremium
+                  ? 'bg-gradient-to-r from-amber-500/20 to-fuchsia-500/20 border-amber-400/50 text-amber-200 hover:border-amber-300'
+                  : 'bg-[var(--cf-surface)] border-[var(--cf-border)] text-slate-200 hover:text-amber-300 hover:border-amber-400/40'
+              }`}
+              title={save.isPremium ? 'Premium Duelist Profile' : 'Duelist Profile'}
+            >
+              {save.isPremium ? (
+                <Crown className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+              ) : (
+                <UserIcon className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">Profile</span>
             </button>
 
             <button
@@ -1129,6 +1274,18 @@ export default function App() {
                 ? `Suspension expires: ${new Date(activeBan.expiresAt).toLocaleString()}`
                 : 'Duration: Permanent'}
             </p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSupportTab('ban_appeal');
+                  setSupportOpen(true);
+                }}
+                className="min-h-[44px] px-6 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold hover:bg-amber-300 cursor-pointer transition-colors"
+              >
+                Submit Ban Appeal
+              </button>
+            </div>
           </div>
         ) : isMaintenanceBlocked ? (
           <div className="max-w-lg mx-auto my-auto px-4 py-14 text-center space-y-4">
@@ -1150,8 +1307,11 @@ export default function App() {
             {activeTab === 'home' && (
               <HomeHub
                 save={save}
+                christmasEventActive={christmasEventActive}
+                onClaimChristmasEvent={handleClaimChristmasEvent}
                 onNavigate={(tab) => setActiveTab(tab)}
                 onStartTutorial={handleReplayTutorial}
+                onOpenProfile={() => setProfileOpen(true)}
               />
             )}
 
@@ -1159,6 +1319,8 @@ export default function App() {
               <BattleArena
                 playerName={save.playerName}
                 playerUid={save.playerUid}
+                isPremium={save.isPremium}
+                profile={save.profile}
                 deck={activeDeck}
                 cardLevels={save.cardLevels}
                 cardOverrides={cardOverrides}
@@ -1169,9 +1331,20 @@ export default function App() {
                 onTrackEvolution={() =>
                   setSave((prev) => ({ ...prev, evolutions: prev.evolutions + 1 }))
                 }
-                onTrackWeaknessHit={() =>
-                  setSave((prev) => ({ ...prev, weaknessHits: prev.weaknessHits + 1 }))
-                }
+                onTrackWeaknessHit={() => {
+                  const eventLive = isChristmasEventActive(new Date());
+                  setSave((prev) => ({
+                    ...prev,
+                    weaknessHits: prev.weaknessHits + 1,
+                    christmasEvent:
+                      eventLive && !prev.christmasEvent.claimed
+                        ? {
+                            ...prev.christmasEvent,
+                            weaknessHits: prev.christmasEvent.weaknessHits + 1,
+                          }
+                        : prev.christmasEvent,
+                  }));
+                }}
                 onGoToPacks={() => setActiveTab('packs')}
               />
             )}
@@ -1212,45 +1385,65 @@ export default function App() {
             {activeTab === 'quests' && (
               <QuestsHub
                 save={save}
+                christmasEventActive={christmasEventActive}
+                onClaimChristmasEvent={handleClaimChristmasEvent}
                 onClaimQuest={handleClaimQuest}
                 onRedeemCode={handleRedeemCode}
                 onRenamePlayer={(nextName) =>
                   setSave((prev) => ({ ...prev, playerName: nextName }))
                 }
+                onOpenSupport={(tab) => {
+                  setSupportTab(tab);
+                  setSupportOpen(true);
+                }}
+                onOpenProfile={() => setProfileOpen(true)}
               />
             )}
           </div>
         )}
 
-        {/* Discreet Footer with Hidden Moderation Lock Entry */}
-        <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-2 border-t border-[var(--cf-border)] flex items-center justify-between text-[11px] text-slate-400">
+        {/* Discreet Footer with Support & Hidden Moderation Lock Entry */}
+        <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-2 border-t border-[var(--cf-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
           <span>
             Crownfall · 20 Elements · {CARD_CATALOG.length} Cards
             {christmasActive ? ' · Winter Edition' : ''}
           </span>
-          <button
-            type="button"
-            onClick={() => setAdminOpen(true)}
-            aria-label="Open Moderation and Game Control Console"
-            title="Moderation Console (Ctrl+Shift+M)"
-            className="min-h-[36px] px-2.5 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-[var(--cf-surface)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{adminToken ? 'Admin Active' : 'Console'}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSupportTab('bug_report');
+                setSupportOpen(true);
+              }}
+              className="min-h-[36px] px-2.5 rounded-lg text-slate-300 hover:text-amber-300 hover:bg-[var(--cf-surface)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <LifeBuoy className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Support &amp; Premium</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminOpen(true)}
+              aria-label="Open Moderation and Game Control Console"
+              title="Moderation Console (Ctrl+Shift+M)"
+              className="min-h-[36px] px-2.5 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-[var(--cf-surface)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{adminToken ? 'Admin Active' : 'Console'}</span>
+            </button>
+          </div>
         </footer>
       </main>
 
-      {/* Mobile Bottom 5-Tab Thumb Navigation */}
+      {/* Mobile Bottom 6-Tab Thumb Navigation */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--cf-border)] bg-[var(--cf-bg-nav)] backdrop-blur-md grid grid-cols-5 h-16"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--cf-border)] bg-[var(--cf-bg-nav)] backdrop-blur-md grid grid-cols-6 h-16"
       >
         <button
           type="button"
           onClick={() => setActiveTab('home')}
           className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
-            activeTab === 'home' ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'home' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
           <Home className="w-5 h-5" aria-hidden="true" />
@@ -1261,7 +1454,7 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('battle')}
           className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
-            activeTab === 'battle' ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'battle' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
           <Swords className="w-5 h-5" aria-hidden="true" />
@@ -1272,7 +1465,7 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('packs')}
           className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
-            activeTab === 'packs' ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'packs' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
           <PackageOpen className="w-5 h-5" aria-hidden="true" />
@@ -1283,7 +1476,7 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('binder')}
           className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
-            activeTab === 'binder' ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'binder' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
           <Layers className="w-5 h-5" aria-hidden="true" />
@@ -1294,11 +1487,25 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('quests')}
           className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
-            activeTab === 'quests' ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'quests' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
           <Award className="w-5 h-5" aria-hidden="true" />
           <span>Quests</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSupportTab('bug_report');
+            setSupportOpen(true);
+          }}
+          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+            supportOpen ? 'text-amber-300' : 'text-slate-400'
+          }`}
+        >
+          <LifeBuoy className="w-5 h-5" aria-hidden="true" />
+          <span>Support</span>
         </button>
       </nav>
 
@@ -1316,8 +1523,35 @@ export default function App() {
         onClaimAll={handleClaimMailAll}
       />
 
+      <SupportHubModal
+        open={supportOpen}
+        initialTab={supportTab}
+        playerName={save.playerName}
+        playerUid={save.playerUid}
+        discordUserId={discordEnv.discordUserId}
+        onClose={() => setSupportOpen(false)}
+      />
+
+      <ProfileModal
+        open={profileOpen}
+        save={save}
+        onClose={() => setProfileOpen(false)}
+        onSaveProfile={(nextName: string, nextProfile: PlayerProfileConfig) => {
+          setSave((prev) => ({
+            ...prev,
+            playerName: nextName,
+            profile: nextProfile,
+          }));
+        }}
+        onBuyPremium={() => {
+          setProfileOpen(false);
+          setSupportTab('buy_premium');
+          setSupportOpen(true);
+        }}
+      />
+
       <TutorialOverlay
-        open={tutorialOpen && !isBanned && !isMaintenanceBlocked && !adminOpen}
+        open={tutorialOpen && !isBanned && !isMaintenanceBlocked && !adminOpen && !supportOpen && !profileOpen}
         playerName={save.playerName}
         playerUid={save.playerUid}
         stepIndex={tutorialStep}

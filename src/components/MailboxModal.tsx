@@ -106,8 +106,13 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
               const card = mail.cardId ? CARD_BY_ID[mail.cardId] : undefined;
               const qty = card ? Math.max(1, mail.cardQty || 1) : 0;
               const isWish = mail.kind === 'wish';
+              const hasPremium = Boolean(mail.grantPremium);
               const hasRewards =
-                mail.gold > 0 || mail.shards > 0 || (mail.specialTokens ?? 0) > 0 || Boolean(card);
+                mail.gold > 0 ||
+                mail.shards > 0 ||
+                (mail.specialTokens ?? 0) > 0 ||
+                hasPremium ||
+                Boolean(card);
               const dateLabel = mail.createdAtMs
                 ? new Date(mail.createdAtMs).toLocaleDateString(undefined, {
                     month: 'short',
@@ -160,6 +165,12 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
                   {/* Attachments */}
                   {hasRewards && (
                     <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums pt-2 border-t border-[var(--cf-border)]">
+                      {hasPremium && (
+                        <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold font-sans">
+                          <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                          Premium Profile &amp; Pets Unlocked
+                        </span>
+                      )}
                       {mail.gold > 0 && (
                         <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold">
                           <Coins className="w-3.5 h-3.5" aria-hidden="true" />+{mail.gold} Gold

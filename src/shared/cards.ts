@@ -840,7 +840,7 @@ export const LEGENDARY_COUPLE_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Cosmic.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Cosmic.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '218/225',
+    collectorNumber: '218/228',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/quincy_anime_boy_1797643751475.jpg',
     relationship: {
@@ -878,7 +878,7 @@ export const LEGENDARY_COUPLE_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Crystal.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Crystal.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '219/225',
+    collectorNumber: '219/228',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/sara_anime_girl_1797643750979.jpg',
     relationship: {
@@ -913,13 +913,13 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
         energyCost: ['Blood', 'Shadow', 'Star'],
         damage: 245,
         damageSuffix: '+',
-        description: 'Top Burst Striker — highest finisher strike among the six legends.',
+        description: 'Top Burst Striker — highest finisher strike among the legends.',
       },
     ],
     weakness: ELEMENT_MATRIX.Blood.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Blood.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '220/225',
+    collectorNumber: '220/228',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/alpha_sleek_crimson_1797672611550.jpg',
     shortDescription: 'Top Burst Striker · Silver-haired crimson blade sovereign.',
@@ -946,13 +946,13 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
         energyCost: ['Fire', 'Metal', 'Star'],
         damage: 205,
         damageSuffix: '+',
-        description: 'Top Iron Tank — highest HP wall among the six legends.',
+        description: 'Top Iron Tank — highest HP wall among the legends.',
       },
     ],
     weakness: ELEMENT_MATRIX.Fire.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Fire.strongAgainst[0],
     retreatCost: 2,
-    collectorNumber: '221/225',
+    collectorNumber: '221/228',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/rambo_sleek_amber_1797672611982.jpg',
     shortDescription: 'Top Iron Tank · Unbreakable storm brawler with blazing amber aura.',
@@ -972,7 +972,7 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
         name: 'Volt Blink',
         energyCost: ['Void', 'Star'],
         damage: 145,
-        description: 'Top Opening Strike — fastest combo slash among the six legends.',
+        description: 'Top Opening Strike — fastest combo slash among the legends.',
       },
       {
         name: 'Void Arc Requiem',
@@ -985,7 +985,7 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Void.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Void.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '222/225',
+    collectorNumber: '222/228',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/zyon_dark_anime_1797672285690.jpg',
     shortDescription: 'Top Swift Striker · Silent assassin with twin purple void blades.',
@@ -1018,7 +1018,7 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Shadow.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Shadow.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '223/225',
+    collectorNumber: '223/228',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/abii_dark_anime_1797672286509.jpg',
     shortDescription: 'Top Drain & Sustain Mystic · Guarded by emerald phantom wisps.',
@@ -1048,13 +1048,13 @@ export const LEGENDARY_CUTE_CARDS: GameCard[] = [
         energyCost: ['Light', 'Cosmic', 'Star'],
         damage: 215,
         damageSuffix: '+',
-        description: 'Top Shield & Guard — unmatched team defense among the six legends.',
+        description: 'Top Shield & Guard — unmatched team defense among the legends.',
       },
     ],
     weakness: ELEMENT_MATRIX.Light.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Light.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '224/225',
+    collectorNumber: '224/228',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/mac_cool_boy_1797678613383.jpg',
     shortDescription: 'Top Shield & Guard · Cool twilight defender with golden starlight.',
@@ -1087,10 +1087,112 @@ export const LEGENDARY_CUTE_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Wind.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Wind.strongAgainst[0],
     retreatCost: 0,
-    collectorNumber: '225/225',
+    collectorNumber: '225/228',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/ken_cute_anime_1797677424497.jpg',
     shortDescription: 'Top Speed & Mobility · Retreats for 0 Energy on drifting wind.',
+  },
+  {
+    id: 'pavanai-tempest',
+    kind: 'Creature',
+    name: 'Pavanai',
+    stage: 'Basic',
+    isEX: true,
+    hp: 330,
+    element: 'Lightning',
+    rarity: 'Obsidian EX',
+    abilities: buildFiveAbilities(226, 'Lightning', 1.78),
+    moves: [
+      {
+        name: 'Storm Snap',
+        energyCost: ['Lightning', 'Star'],
+        damage: 130,
+        description: 'Sharp rooftop spark strike tuned for pinpoint precision.',
+      },
+      {
+        name: 'Tempest Precision',
+        energyCost: ['Lightning', 'Wind', 'Star'],
+        damage: 230,
+        damageSuffix: '+',
+        description: 'Top Crit & Precision — locks onto weak spots under golden stormlight.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Lightning.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Lightning.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '226/228',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/pavanai_cool_man_1797684366865.jpg',
+    shortDescription: 'Top Crit & Precision · Cool twilight duelist wielding golden storm sparks.',
+  },
+  {
+    id: 'ira-blossom',
+    kind: 'Creature',
+    name: 'Ira',
+    stage: 'Basic',
+    isEX: true,
+    hp: 345,
+    element: 'Nature',
+    rarity: 'Galaxy Cosmos',
+    abilities: buildFiveAbilities(227, 'Nature', 1.78),
+    moves: [
+      {
+        name: 'Petal Mend',
+        energyCost: ['Nature', 'Star'],
+        damage: 115,
+        description: 'Sends gentle cherry blossoms swirling to restore team vitality.',
+      },
+      {
+        name: 'Blossom Radiance',
+        energyCost: ['Nature', 'Light', 'Star'],
+        damage: 210,
+        damageSuffix: '+',
+        description: 'Top Heal & Support — keeps allies glowing strong through long clashes.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Nature.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Nature.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '227/228',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/ira_cute_girl_1797684368968.jpg',
+    shortDescription: 'Top Heal & Support · Cheerful blossom mage radiating warm fairy light.',
+  },
+];
+
+export const EVENT_EXCLUSIVE_CARDS: GameCard[] = [
+  {
+    id: 'santa-claus-2026',
+    kind: 'Creature',
+    name: 'Santa Claus',
+    stage: 'Basic',
+    isEX: true,
+    hp: 340,
+    element: 'Ice',
+    rarity: 'Gold Hyper Rare',
+    abilities: buildFiveAbilities(228, 'Ice', 1.72),
+    moves: [
+      {
+        name: 'Jingle Lantern',
+        energyCost: ['Ice', 'Star'],
+        damage: 115,
+        description: 'Warm golden lantern light chills foes and shields allies.',
+      },
+      {
+        name: 'Starlight Sleigh',
+        energyCost: ['Ice', 'Light', 'Star'],
+        damage: 205,
+        damageSuffix: '+',
+        description: 'Christmas Event 2026 Exclusive — delivers a joyful blizzard finisher.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Ice.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Ice.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '228/228',
+    setName: 'Christmas Event 2026',
+    imageUrl: '/src/assets/images/santa_claus_holiday_1797685064288.jpg',
+    shortDescription: 'Christmas Event 2026 Exclusive · Jolly winter guardian bearing starlight gifts.',
   },
 ];
 
@@ -1100,23 +1202,34 @@ export const CARD_CATALOG: GameCard[] = [
   ...LEGENDARY_COUPLE_CARDS,
   ...LEGENDARY_DARK_CARDS,
   ...LEGENDARY_CUTE_CARDS,
+  ...EVENT_EXCLUSIVE_CARDS,
 ];
 
 export const SPECIAL_CARD_IDS = [
   'quincy-sovereign', // #1
   'sara-lumina',      // #2
-  'mac-celestia',     // #3
-  'alpha-eclipse',    // #4
-  'rambo-obsidian',   // #5
-  'zyon-stormblade',  // #6
-  'abii-phantom',     // #7
-  'ken-cloudpuff',    // #8
+  'mac-celestia',
+  'alpha-eclipse',
+  'rambo-obsidian',
+  'zyon-stormblade',
+  'abii-phantom',
+  'ken-cloudpuff',
+  'pavanai-tempest',
+  'ira-blossom',
 ] as const;
 
 const SPECIAL_CARD_ID_SET = new Set<string>(SPECIAL_CARD_IDS);
 
 export function isSpecialCardId(cardId: string): boolean {
   return SPECIAL_CARD_ID_SET.has(cardId);
+}
+
+export const EVENT_CARD_IDS = ['santa-claus-2026'] as const;
+
+const EVENT_CARD_ID_SET = new Set<string>(EVENT_CARD_IDS);
+
+export function isEventCardId(cardId: string): boolean {
+  return EVENT_CARD_ID_SET.has(cardId);
 }
 
 export const SPECIAL_PACK_TOKEN_COST = 1;
@@ -1132,7 +1245,7 @@ export interface SpecialPackDef {
 export const SPECIAL_PACK_DEF: SpecialPackDef = {
   id: 'special_pack',
   name: 'Special Pack',
-  subtitle: 'Contains the 8 Crownfall Special Cards · Opens with Admin-granted Special Tokens · Exactly 1 Special Card per opening.',
+  subtitle: 'Contains the 10 Crownfall Special Cards · Opens with Admin-granted Special Tokens · Exactly 1 Special Card per opening.',
   tokenCost: SPECIAL_PACK_TOKEN_COST,
   cardIds: SPECIAL_CARD_IDS,
 };
@@ -1434,7 +1547,7 @@ export function rollBoosterPack(
   const elSet = new Set<EnergyType>(def.elements);
 
   const isEnabledNonSpecial = (c: GameCard) =>
-    !isSpecialCardId(c.id) && (!disabledIds || !disabledIds.has(c.id));
+    !isSpecialCardId(c.id) && !isEventCardId(c.id) && (!disabledIds || !disabledIds.has(c.id));
   const pool = CARD_CATALOG.filter(
     (c) => (elSet.has(c.element) || c.element === 'Star') && isEnabledNonSpecial(c)
   );
@@ -1458,7 +1571,7 @@ export function rollBoosterPack(
         ? arr
         : fb.length > 0
           ? fb
-          : CARD_CATALOG.filter((c) => !isSpecialCardId(c.id));
+          : CARD_CATALOG.filter((c) => !isSpecialCardId(c.id) && !isEventCardId(c.id));
     return src[Math.floor(Math.random() * src.length)] as T;
   };
 
@@ -1486,7 +1599,7 @@ export function rollBoosterPack(
 }
 
 /**
- * Opens one Special Pack and guarantees strictly ONE Special Card from the 6 Special Cards.
+ * Opens one Special Pack and guarantees strictly ONE Special Card from the Special Cards pool.
  */
 export function rollSpecialPack(disabledIds?: Set<string>): GameCard {
   const allSpecial = SPECIAL_CARD_IDS.map((id) => CARD_BY_ID[id]).filter(Boolean);

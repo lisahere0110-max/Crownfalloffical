@@ -57,6 +57,7 @@ export interface PlayerGrantRecord {
   gold: number;
   shards: number;
   specialTokens?: number;
+  grantPremium?: boolean;
   cardId?: string;
   cardQty?: number;
   note: string;
@@ -66,6 +67,214 @@ export interface PlayerGrantRecord {
   issuedBy: string;
   createdAtMs?: number;
 }
+
+export type ProfileBannerId =
+  | 'default'
+  | 'starlight'
+  | 'crimson'
+  | 'aurum'
+  | 'aurora'
+  | 'blossom';
+
+export type ProfileFrameId =
+  | 'default'
+  | 'golden_crown'
+  | 'astral_ring'
+  | 'crimson_edge'
+  | 'frost_halo';
+
+export type CompanionPetId =
+  | 'none'
+  | 'astral_kitsune'
+  | 'ember_phoenix'
+  | 'frost_owl'
+  | 'void_spirit';
+
+export interface PlayerProfileConfig {
+  bannerId: ProfileBannerId;
+  frameId: ProfileFrameId;
+  title: string;
+  bio: string;
+  petId: CompanionPetId;
+  showcaseCardId: string;
+}
+
+export const DEFAULT_PLAYER_PROFILE: PlayerProfileConfig = {
+  bannerId: 'default',
+  frameId: 'default',
+  title: 'Duelist',
+  bio: '',
+  petId: 'none',
+  showcaseCardId: '',
+};
+
+export interface ProfileBannerDef {
+  id: ProfileBannerId;
+  name: string;
+  premiumOnly: boolean;
+  gradientClass: string;
+  borderClass: string;
+  accentTextClass: string;
+}
+
+export const PROFILE_BANNERS: readonly ProfileBannerDef[] = [
+  {
+    id: 'default',
+    name: 'Arena Slate',
+    premiumOnly: false,
+    gradientClass: 'from-slate-800/90 via-slate-900 to-slate-950',
+    borderClass: 'border-white/15',
+    accentTextClass: 'text-slate-300',
+  },
+  {
+    id: 'starlight',
+    name: 'Starlight Indigo',
+    premiumOnly: true,
+    gradientClass: 'from-indigo-900/90 via-violet-950 to-slate-950',
+    borderClass: 'border-indigo-400/50',
+    accentTextClass: 'text-indigo-200',
+  },
+  {
+    id: 'crimson',
+    name: 'Crimson Sovereign',
+    premiumOnly: true,
+    gradientClass: 'from-rose-900/90 via-red-950 to-slate-950',
+    borderClass: 'border-rose-400/50',
+    accentTextClass: 'text-rose-200',
+  },
+  {
+    id: 'aurum',
+    name: 'Golden Aurum',
+    premiumOnly: true,
+    gradientClass: 'from-amber-700/80 via-yellow-950 to-slate-950',
+    borderClass: 'border-amber-400/60',
+    accentTextClass: 'text-amber-200',
+  },
+  {
+    id: 'aurora',
+    name: 'Frost Aurora',
+    premiumOnly: true,
+    gradientClass: 'from-cyan-800/85 via-teal-950 to-slate-950',
+    borderClass: 'border-cyan-300/50',
+    accentTextClass: 'text-cyan-200',
+  },
+  {
+    id: 'blossom',
+    name: 'Sakura Twilight',
+    premiumOnly: true,
+    gradientClass: 'from-pink-800/85 via-fuchsia-950 to-slate-950',
+    borderClass: 'border-pink-400/50',
+    accentTextClass: 'text-pink-200',
+  },
+] as const;
+
+export interface ProfileFrameDef {
+  id: ProfileFrameId;
+  name: string;
+  premiumOnly: boolean;
+  ringClass: string;
+  glowClass: string;
+}
+
+export const PROFILE_FRAMES: readonly ProfileFrameDef[] = [
+  {
+    id: 'default',
+    name: 'Standard Rim',
+    premiumOnly: false,
+    ringClass: 'border-2 border-white/20 bg-slate-900',
+    glowClass: '',
+  },
+  {
+    id: 'golden_crown',
+    name: 'Royal Gold Halo',
+    premiumOnly: true,
+    ringClass: 'border-2 border-amber-300 bg-gradient-to-br from-amber-500/30 to-slate-950',
+    glowClass: 'shadow-[0_0_22px_rgba(251,191,36,0.45)]',
+  },
+  {
+    id: 'astral_ring',
+    name: 'Astral Cosmos',
+    premiumOnly: true,
+    ringClass: 'border-2 border-fuchsia-400 bg-gradient-to-br from-indigo-500/35 to-slate-950',
+    glowClass: 'shadow-[0_0_22px_rgba(192,132,252,0.45)]',
+  },
+  {
+    id: 'crimson_edge',
+    name: 'Crimson Crest',
+    premiumOnly: true,
+    ringClass: 'border-2 border-rose-400 bg-gradient-to-br from-rose-500/30 to-slate-950',
+    glowClass: 'shadow-[0_0_22px_rgba(251,113,133,0.45)]',
+  },
+  {
+    id: 'frost_halo',
+    name: 'Frost Crystal',
+    premiumOnly: true,
+    ringClass: 'border-2 border-cyan-300 bg-gradient-to-br from-cyan-500/30 to-slate-950',
+    glowClass: 'shadow-[0_0_22px_rgba(103,232,249,0.45)]',
+  },
+] as const;
+
+export const PROFILE_TITLES = [
+  { label: 'Duelist', premiumOnly: false },
+  { label: 'Starlight Sovereign', premiumOnly: true },
+  { label: 'Astral Tactician', premiumOnly: true },
+  { label: 'Royal Collector', premiumOnly: true },
+  { label: 'Crimson Ace', premiumOnly: true },
+  { label: 'Frost Guardian', premiumOnly: true },
+  { label: 'Crownfall VIP', premiumOnly: true },
+] as const;
+
+export interface CompanionPetDef {
+  id: CompanionPetId;
+  name: string;
+  tagline: string;
+  premiumOnly: boolean;
+  accentHex: string;
+  badgeClass: string;
+}
+
+export const COMPANION_PETS: readonly CompanionPetDef[] = [
+  {
+    id: 'none',
+    name: 'No Companion',
+    tagline: 'Solo duelist stance',
+    premiumOnly: false,
+    accentHex: '#94a3b8',
+    badgeClass: 'border-white/15 text-slate-300 bg-slate-900/70',
+  },
+  {
+    id: 'astral_kitsune',
+    name: 'Astral Kitsune',
+    tagline: 'Pack 1 Celestial Fox Companion',
+    premiumOnly: true,
+    accentHex: '#c084fc',
+    badgeClass: 'border-fuchsia-400/50 text-fuchsia-200 bg-fuchsia-950/50',
+  },
+  {
+    id: 'ember_phoenix',
+    name: 'Ember Phoenix',
+    tagline: 'Radiant Golden Flame Chick',
+    premiumOnly: true,
+    accentHex: '#fb923c',
+    badgeClass: 'border-amber-400/50 text-amber-200 bg-amber-950/50',
+  },
+  {
+    id: 'frost_owl',
+    name: 'Frostling Owl',
+    tagline: 'Winter Starlight Watcher',
+    premiumOnly: true,
+    accentHex: '#38bdf8',
+    badgeClass: 'border-sky-400/50 text-sky-200 bg-sky-950/50',
+  },
+  {
+    id: 'void_spirit',
+    name: 'Shadow Wisp',
+    tagline: 'Mystic Eclipse Familiar',
+    premiumOnly: true,
+    accentHex: '#34d399',
+    badgeClass: 'border-emerald-400/50 text-emerald-200 bg-emerald-950/50',
+  },
+] as const;
 
 export interface AdminUserRecord {
   uid: string;
@@ -105,6 +314,81 @@ export interface OnlinePlayerSummary {
   playerUid?: string;
   discordUserId?: string;
   sessions: number;
+}
+
+export type TicketCategory = 'bug_report' | 'player_report' | 'ban_appeal' | 'buy_premium';
+export type TicketStatus = 'open' | 'in_review' | 'resolved' | 'dismissed';
+
+export interface ModerationTicketRecord {
+  ticketId: string;
+  category: TicketCategory;
+  status: TicketStatus;
+  subject: string;
+  message: string;
+  senderName: string;
+  senderUid: string;
+  discordUserId?: string;
+  contact?: string;
+  targetPlayer?: string;
+  subType?: string;
+  createdAtMs: number;
+  updatedAtMs?: number;
+  handledBy?: string;
+  adminNote?: string;
+}
+
+export const TICKET_CATEGORIES: readonly TicketCategory[] = [
+  'bug_report',
+  'player_report',
+  'ban_appeal',
+  'buy_premium',
+];
+
+export const TICKET_STATUSES: readonly TicketStatus[] = [
+  'open',
+  'in_review',
+  'resolved',
+  'dismissed',
+];
+
+export const PREMIUM_CONSOLE_PLANS = [
+  {
+    id: 'pack_1_companion',
+    packNumber: 'Pack 1',
+    name: 'Starlight Companion Pack',
+    priceLabel: '₹29',
+    highlights: 'Custom Profile customization + exclusive Astral Kitsune Pet.',
+  },
+  {
+    id: 'pack_2_tokens',
+    packNumber: 'Pack 2',
+    name: 'Royal Token Pack',
+    priceLabel: '₹69',
+    highlights: 'Includes Pack 1 (Custom Profile + Astral Kitsune Pet) + 5 Premium Tokens.',
+  },
+  {
+    id: 'pack_3_legend',
+    packNumber: 'Pack 3',
+    name: 'Crownfall Legend Pack',
+    priceLabel: '₹149',
+    highlights:
+      'Includes Pack 1 & Pack 2 (Custom Profile + Astral Kitsune Pet + 5 Premium Tokens) + 1 Custom Card.',
+  },
+] as const;
+
+export function generateTicketId(): string {
+  const bytes = new Uint8Array(4);
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const suffix = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `tkt_${Date.now()}_${suffix}`;
 }
 
 const UID_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
