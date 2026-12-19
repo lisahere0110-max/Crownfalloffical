@@ -11,6 +11,7 @@ import {
   Check,
   Heart,
   Flame,
+  Sparkles,
 } from 'lucide-react';
 import {
   ALL_ELEMENTS,
@@ -71,11 +72,27 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       statClass: 'text-amber-300',
       dotClass: 'bg-pink-400',
       isCouple: true,
+      isCute: true,
+    },
+    {
+      id: 'mac-celestia',
+      badge: '#3 POWER',
+      powerTitle: '#3 Most Powerful',
+      eyebrow: 'Cute Special · Twilight Starlight',
+      summaryLabel: 'Starlight Dreamer',
+      summary:
+        'Mac brightens every arena with cozy golden starlight sparkles, gentle courage, and unstoppable #3 power.',
+      borderClass: 'border-sky-300/35',
+      eyebrowClass: 'text-sky-300',
+      statClass: 'text-amber-200',
+      dotClass: 'bg-sky-300',
+      isCouple: false,
+      isCute: true,
     },
     {
       id: 'alpha-eclipse',
-      badge: '#3 POWER',
-      powerTitle: '#3 Most Powerful',
+      badge: '#4 POWER',
+      powerTitle: '#4 Most Powerful',
       eyebrow: 'Dark Sovereign · Crimson Blade',
       summaryLabel: 'Crimson Sovereign',
       summary:
@@ -85,11 +102,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       statClass: 'text-rose-300',
       dotClass: 'bg-rose-500',
       isCouple: false,
+      isCute: false,
     },
     {
       id: 'rambo-obsidian',
-      badge: '#4 POWER',
-      powerTitle: '#4 Most Powerful',
+      badge: '#5 POWER',
+      powerTitle: '#5 Most Powerful',
       eyebrow: 'Dark Brawler · Amber Lightning',
       summaryLabel: 'Golden Spark Vanguard',
       summary:
@@ -99,11 +117,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       statClass: 'text-orange-300',
       dotClass: 'bg-orange-500',
       isCouple: false,
+      isCute: false,
     },
     {
       id: 'zyon-stormblade',
-      badge: '#5 POWER',
-      powerTitle: '#5 Most Powerful',
+      badge: '#6 POWER',
+      powerTitle: '#6 Most Powerful',
       eyebrow: 'Dark Assassin · Void Storm',
       summaryLabel: 'Stormblade Phantom',
       summary:
@@ -113,11 +132,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       statClass: 'text-violet-300',
       dotClass: 'bg-violet-400',
       isCouple: false,
+      isCute: false,
     },
     {
       id: 'abii-phantom',
-      badge: '#6 POWER',
-      powerTitle: '#6 Most Powerful',
+      badge: '#7 POWER',
+      powerTitle: '#7 Most Powerful',
       eyebrow: 'Dark Mystic · Emerald Mist',
       summaryLabel: 'Emerald Wisp Keeper',
       summary:
@@ -127,6 +147,22 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       statClass: 'text-emerald-300',
       dotClass: 'bg-emerald-400',
       isCouple: false,
+      isCute: false,
+    },
+    {
+      id: 'ken-cloudpuff',
+      badge: '#8 POWER',
+      powerTitle: '#8 Most Powerful',
+      eyebrow: 'Cute Special · Hilltop Breeze',
+      summaryLabel: 'Skyward Petal Keeper',
+      summary:
+        'Ken rides gentle pastel winds with drifting white blossoms and cheerful aqua-mint energy.',
+      borderClass: 'border-cyan-300/35',
+      eyebrowClass: 'text-cyan-300',
+      statClass: 'text-cyan-200',
+      dotClass: 'bg-cyan-300',
+      isCouple: false,
+      isCute: true,
     },
   ].filter((entry) => Boolean(CARD_BY_ID[entry.id]));
 
@@ -352,6 +388,8 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
                 <p className={`text-xs font-semibold ${activeMeta.eyebrowClass} inline-flex items-center gap-1.5`}>
                   {activeMeta.isCouple ? (
                     <Heart className="w-3.5 h-3.5 fill-pink-400 text-pink-400" aria-hidden="true" />
+                  ) : activeMeta.isCute ? (
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                   ) : (
                     <Flame className="w-3.5 h-3.5" aria-hidden="true" />
                   )}

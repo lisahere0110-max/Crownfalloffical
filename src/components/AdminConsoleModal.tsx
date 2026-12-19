@@ -859,22 +859,37 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
     setGrantSending(true);
     try {
-      let finalRecord = localRecord;
       let savedToCloud = false;
-      if (isCloudAdminVerified) {
-        finalRecord = await saveGrantToFirestore(
-          displayTarget,
-          goldVal,
-          shardsVal,
-          grantNote,
-          selectedCard?.id || '',
-          cardQtyVal,
-          specialTokensVal
-        );
+
+      // 1. Push immediately over WebSocket to online players (instant ~100ms delivery)
+      //    and save to Firestore in parallel when Cloud Admin is linked.
+      const wsPromise = syncWithServer({ grant: localRecord });
+      const cloudPromise = isCloudAdminVerified
+        ? saveGrantToFirestore(
+            displayTarget,
+            goldVal,
+            shardsVal,
+            grantNote,
+            selectedCard?.id || '',
+            cardQtyVal,
+            specialTokensVal
+          )
+        : null;
+
+      const [wsResult, cloudRecord] = await Promise.all([
+        wsPromise,
+        cloudPromise ?? Promise.resolve(null),
+      ]);
+
+      const finalRecord = cloudRecord ?? localRecord;
+      const grantDeliveredCount = wsResult.grantDeliveredCount;
+
+      if (cloudRecord) {
         savedToCloud = true;
+        // Persist audit log & refresh dashboard list in background so UI responds immediately
         const cardDesc = selectedCard ? `, ${cardQtyVal}× ${selectedCard.name}` : '';
         const tokenDesc = specialTokensVal > 0 ? `, +${specialTokensVal} Special Tokens` : '';
-        await persistAudit(
+        void persistAudit(
           selectedCard
             ? 'GRANT_GIFT_CARD'
             : specialTokensVal > 0
@@ -883,11 +898,6 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           displayTarget,
           `+${goldVal} Gold, +${shardsVal} Shards${tokenDesc}${cardDesc} (${grantNote})`
         );
-      }
-
-      const { grantDeliveredCount } = await syncWithServer({ grant: finalRecord });
-
-      if (savedToCloud) {
         void loadCloudLists();
       } else {
         setGrantsList((prev) => [
@@ -901,11 +911,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setGrantCardId('');
       setGrantCardQty('1');
       setGrantCardSearch('');
-      const whereText = savedToCloud ? 'Cloud + Live Server' : 'Live Server (session only)';
+      const whereText = savedToCloud ? 'Instant Live + Cloud' : 'Instant Live (session only)';
       const summaryParts: string[] = [];
       if (goldVal > 0) summaryParts.push(`+${goldVal}G`);
       if (shardsVal > 0) summaryParts.push(`+${shardsVal}S`);
-      if (specialTokensVal > 0) summaryParts.push(`+${specialTokensVal} Special Token${specialTokensVal === 1 ? '' : 's'}`);
+      if (specialTokensVal > 0) {
+        summaryParts.push(`+${specialTokensVal} Special Token${specialTokensVal === 1 ? '' : 's'}`);
+      }
       if (selectedCard) summaryParts.push(`${cardQtyVal}× ${selectedCard.name}`);
       showToast(
         'ok',

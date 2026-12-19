@@ -840,7 +840,7 @@ export const LEGENDARY_COUPLE_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Cosmic.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Cosmic.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '218/223',
+    collectorNumber: '218/225',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/quincy_anime_boy_1797643751475.jpg',
     relationship: {
@@ -878,7 +878,7 @@ export const LEGENDARY_COUPLE_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Crystal.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Crystal.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '219/223',
+    collectorNumber: '219/225',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/sara_anime_girl_1797643750979.jpg',
     relationship: {
@@ -919,7 +919,7 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Blood.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Blood.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '220/223',
+    collectorNumber: '220/225',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/alpha_sleek_crimson_1797672611550.jpg',
     shortDescription: 'Silver-haired crimson blade sovereign beneath the blood crescent moon.',
@@ -952,7 +952,7 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Fire.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Fire.strongAgainst[0],
     retreatCost: 2,
-    collectorNumber: '221/223',
+    collectorNumber: '221/225',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/rambo_sleek_amber_1797672611982.jpg',
     shortDescription: 'Fearless dark-storm brawler wrapped in blazing amber-gold lightning.',
@@ -985,7 +985,7 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Void.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Void.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '222/223',
+    collectorNumber: '222/225',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/zyon_dark_anime_1797672285690.jpg',
     shortDescription: 'Silent storm-lit assassin wielding twin purple void blades.',
@@ -1018,10 +1018,79 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Shadow.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Shadow.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '223/223',
+    collectorNumber: '223/225',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/abii_dark_anime_1797672286509.jpg',
     shortDescription: 'Moonlit phantom mystic guarded by emerald spirit wisps.',
+  },
+];
+
+export const LEGENDARY_CUTE_CARDS: GameCard[] = [
+  {
+    id: 'mac-celestia',
+    kind: 'Creature',
+    name: 'Mac',
+    stage: 'Basic',
+    isEX: true,
+    hp: 348,
+    element: 'Light',
+    rarity: 'Galaxy Cosmos',
+    abilities: buildFiveAbilities(224, 'Light', 1.8),
+    moves: [
+      {
+        name: 'Starlight Scarf',
+        energyCost: ['Light', 'Star'],
+        damage: 132,
+        description: 'Wraps allies in cozy golden starlight sparkles.',
+      },
+      {
+        name: 'Golden Wishburst',
+        energyCost: ['Light', 'Cosmic', 'Star'],
+        damage: 228,
+        damageSuffix: '+',
+        description: 'Third strongest card in Crownfall. Shines with gentle courage.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Light.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Light.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '224/225',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/mac_cute_anime_1797677421947.jpg',
+    shortDescription: 'Cheerful star-jacket dreamer carrying warm twilight sparkles.',
+  },
+  {
+    id: 'ken-cloudpuff',
+    kind: 'Creature',
+    name: 'Ken',
+    stage: 'Basic',
+    isEX: true,
+    hp: 300,
+    element: 'Wind',
+    rarity: 'Galaxy Cosmos',
+    abilities: buildFiveAbilities(225, 'Wind', 1.55),
+    moves: [
+      {
+        name: 'Petal Breeze',
+        energyCost: ['Wind', 'Star'],
+        damage: 108,
+        description: 'Sends floating blossom petals spinning across enemy lanes.',
+      },
+      {
+        name: 'Skyward Whisper',
+        energyCost: ['Wind', 'Light', 'Star'],
+        damage: 188,
+        damageSuffix: '+',
+        description: 'Calls a dreamy hilltop gale of glowing mint wind.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Wind.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Wind.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '225/225',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/ken_cute_anime_1797677424497.jpg',
+    shortDescription: 'Bright-hearted breeze traveler surrounded by glowing sky petals.',
   },
 ];
 
@@ -1030,15 +1099,18 @@ export const CARD_CATALOG: GameCard[] = [
   ...EXPANSION_200_CARDS,
   ...LEGENDARY_COUPLE_CARDS,
   ...LEGENDARY_DARK_CARDS,
+  ...LEGENDARY_CUTE_CARDS,
 ];
 
 export const SPECIAL_CARD_IDS = [
-  'quincy-sovereign',
-  'sara-lumina',
-  'alpha-eclipse',
-  'rambo-obsidian',
-  'zyon-stormblade',
-  'abii-phantom',
+  'quincy-sovereign', // #1
+  'sara-lumina',      // #2
+  'mac-celestia',     // #3
+  'alpha-eclipse',    // #4
+  'rambo-obsidian',   // #5
+  'zyon-stormblade',  // #6
+  'abii-phantom',     // #7
+  'ken-cloudpuff',    // #8
 ] as const;
 
 const SPECIAL_CARD_ID_SET = new Set<string>(SPECIAL_CARD_IDS);
@@ -1060,7 +1132,7 @@ export interface SpecialPackDef {
 export const SPECIAL_PACK_DEF: SpecialPackDef = {
   id: 'special_pack',
   name: 'Special Pack',
-  subtitle: 'Contains the 6 Crownfall Special Cards · Opens with Admin-granted Special Tokens · Exactly 1 Special Card per opening.',
+  subtitle: 'Contains the 8 Crownfall Special Cards · Opens with Admin-granted Special Tokens · Exactly 1 Special Card per opening.',
   tokenCost: SPECIAL_PACK_TOKEN_COST,
   cardIds: SPECIAL_CARD_IDS,
 };

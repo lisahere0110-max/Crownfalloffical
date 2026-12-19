@@ -26,14 +26,18 @@ import alphaArtUrl from '../assets/images/alpha_sleek_crimson_1797672611550.jpg'
 import ramboArtUrl from '../assets/images/rambo_sleek_amber_1797672611982.jpg';
 import zyonArtUrl from '../assets/images/zyon_dark_anime_1797672285690.jpg';
 import abiiArtUrl from '../assets/images/abii_dark_anime_1797672286509.jpg';
+import macArtUrl from '../assets/images/mac_cute_anime_1797677421947.jpg';
+import kenArtUrl from '../assets/images/ken_cute_anime_1797677424497.jpg';
 
 const SPECIAL_PORTRAIT_URLS: Record<string, string> = {
   'quincy-sovereign': quincyArtUrl,
   'sara-lumina': saraArtUrl,
+  'mac-celestia': macArtUrl,
   'alpha-eclipse': alphaArtUrl,
   'rambo-obsidian': ramboArtUrl,
   'zyon-stormblade': zyonArtUrl,
   'abii-phantom': abiiArtUrl,
+  'ken-cloudpuff': kenArtUrl,
 };
 
 interface PackOpenerProps {
@@ -238,8 +242,8 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                 {SPECIAL_PACK_DEF.name}
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
-                Contains all <strong className="text-white">6 Special Cards</strong> (Quincy, Sara,
-                Alpha, Rambo, Zyon &amp; Abii). Each opening costs{' '}
+                Contains all <strong className="text-white">8 Special Cards</strong> (Quincy, Sara,
+                Mac, Alpha, Rambo, Zyon, Abii &amp; Ken). Each opening costs{' '}
                 <strong className="text-fuchsia-300">
                   {SPECIAL_PACK_TOKEN_COST} Special Token
                 </strong>{' '}
@@ -247,8 +251,8 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                 admins can grant Special Tokens via your Mailbox.
               </p>
 
-              {/* 6 Special Cards Preview Strip */}
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
+              {/* 8 Special Cards Preview Strip */}
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
                 {specialCards.map((c) => {
                   const owned = (collection[c.id] ?? 0) > 0;
                   return (

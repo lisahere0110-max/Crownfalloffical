@@ -38,6 +38,8 @@ import alphaArtUrl from '../assets/images/alpha_sleek_crimson_1797672611550.jpg'
 import ramboArtUrl from '../assets/images/rambo_sleek_amber_1797672611982.jpg';
 import zyonArtUrl from '../assets/images/zyon_dark_anime_1797672285690.jpg';
 import abiiArtUrl from '../assets/images/abii_dark_anime_1797672286509.jpg';
+import macArtUrl from '../assets/images/mac_cute_anime_1797677421947.jpg';
+import kenArtUrl from '../assets/images/ken_cute_anime_1797677424497.jpg';
 
 const BUNDLED_CARD_ART: Record<string, string> = {
   'quincy-sovereign': quincyArtUrl,
@@ -46,6 +48,8 @@ const BUNDLED_CARD_ART: Record<string, string> = {
   'rambo-obsidian': ramboArtUrl,
   'zyon-stormblade': zyonArtUrl,
   'abii-phantom': abiiArtUrl,
+  'mac-celestia': macArtUrl,
+  'ken-cloudpuff': kenArtUrl,
 };
 
 interface TradingCardProps {

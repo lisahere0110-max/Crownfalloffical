@@ -474,6 +474,23 @@ export default function App() {
     void checkPlayerModerationStatus();
   }, [checkPlayerModerationStatus]);
 
+  // Instant mail refresh whenever player opens Mailbox
+  useEffect(() => {
+    if (mailboxOpen) {
+      void checkPlayerModerationStatus();
+    }
+  }, [mailboxOpen, checkPlayerModerationStatus]);
+
+  // Lightweight fallback check if WebSocket is temporarily offline (e.g. Discord Activity hiccup)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (globalWsRef.current?.readyState === WebSocket.OPEN) return;
+      void checkPlayerModerationStatus();
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [checkPlayerModerationStatus]);
+
   // Real-time Firestore grant listener for instant delivery even if WS blips
   useEffect(() => {
     return subscribePlayerGrants(

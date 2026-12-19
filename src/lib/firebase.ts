@@ -532,18 +532,7 @@ export async function saveGrantToFirestore(
       issuedBy: record.issuedBy,
       createdAt: serverTimestamp(),
     });
-    // Read back authoritative Firestore server timestamp (bypass cache) so WS push & Firestore share one claimKey
-    let serverCreatedAtMs: number | undefined;
-    try {
-      const savedSnap = await getDocFromServer(ref);
-      const ts = savedSnap.data()?.createdAt;
-      if (ts && typeof ts.toMillis === 'function') {
-        serverCreatedAtMs = ts.toMillis();
-      }
-    } catch {
-      // Fallback below
-    }
-    return { ...record, createdAtMs: serverCreatedAtMs ?? Date.now() };
+    return { ...record, createdAtMs: Date.now() };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
