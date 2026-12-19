@@ -132,6 +132,13 @@ export interface CardMove {
   description?: string;
 }
 
+export interface CardRelationship {
+  partnerId: string;
+  partnerName: string;
+  label: string;
+  bondBonus: string;
+}
+
 export interface GameCard {
   id: string;
   kind: CardKind;
@@ -159,6 +166,7 @@ export interface GameCard {
   setName: string;
   imageUrl?: string;
   svgTheme?: string;
+  relationship?: CardRelationship;
 }
 
 const ABILITY_TEMPLATES: {
@@ -801,7 +809,91 @@ function build200ExpansionCards(): GameCard[] {
 }
 
 export const EXPANSION_200_CARDS: GameCard[] = build200ExpansionCards();
-export const CARD_CATALOG: GameCard[] = [...CORE_17_CARDS, ...EXPANSION_200_CARDS];
+
+export const LEGENDARY_COUPLE_CARDS: GameCard[] = [
+  {
+    id: 'quincy-sovereign',
+    kind: 'Creature',
+    name: 'Quincy',
+    stage: 'Basic',
+    isEX: true,
+    hp: 380,
+    element: 'Cosmic',
+    rarity: 'Gold Hyper Rare',
+    abilities: buildFiveAbilities(218, 'Cosmic', 2.0),
+    moves: [
+      {
+        name: 'Starlight Vow',
+        energyCost: ['Cosmic', 'Star'],
+        damage: 145,
+        description: 'Shields Sara and strikes with radiant golden light.',
+      },
+      {
+        name: 'Eternal Crown',
+        energyCost: ['Cosmic', 'Light', 'Star'],
+        damage: 260,
+        damageSuffix: '+',
+        description: 'Most powerful attack in Crownfall. Bonded to Sara.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Cosmic.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Cosmic.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '218/219',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/quincy_anime_boy_1797643751475.jpg',
+    relationship: {
+      partnerId: 'sara-lumina',
+      partnerName: 'Sara',
+      label: 'Boyfriend of Sara',
+      bondBonus: 'Twin Heart Bond · Always fights beside Sara',
+    },
+  },
+  {
+    id: 'sara-lumina',
+    kind: 'Creature',
+    name: 'Sara',
+    stage: 'Basic',
+    isEX: true,
+    hp: 355,
+    element: 'Crystal',
+    rarity: 'Gold Hyper Rare',
+    abilities: buildFiveAbilities(219, 'Crystal', 1.85),
+    moves: [
+      {
+        name: 'Crystal Bloom',
+        energyCost: ['Crystal', 'Star'],
+        damage: 130,
+        description: 'Wraps Quincy and allies in shimmering star petals.',
+      },
+      {
+        name: 'Astral Serenade',
+        energyCost: ['Crystal', 'Light', 'Star'],
+        damage: 235,
+        damageSuffix: '+',
+        description: 'Second strongest attack in Crownfall. Bonded to Quincy.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Crystal.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Crystal.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '219/219',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/sara_anime_girl_1797643750979.jpg',
+    relationship: {
+      partnerId: 'quincy-sovereign',
+      partnerName: 'Quincy',
+      label: 'Girlfriend of Quincy',
+      bondBonus: 'Twin Heart Bond · Always shines beside Quincy',
+    },
+  },
+];
+
+export const CARD_CATALOG: GameCard[] = [
+  ...CORE_17_CARDS,
+  ...EXPANSION_200_CARDS,
+  ...LEGENDARY_COUPLE_CARDS,
+];
 
 export const CARD_BY_ID: Record<string, GameCard> = Object.fromEntries(
   CARD_CATALOG.map((card) => [card.id, card])

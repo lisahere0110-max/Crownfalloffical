@@ -310,7 +310,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search 217 cards, elements, or rarities..."
+              placeholder={`Search ${CARD_CATALOG.length} cards, elements, or rarities...`}
               className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-[#151C2A] border border-white/10 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
             />
           </div>
@@ -327,7 +327,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                 : 'bg-[#151C2A] border-white/10 text-slate-300 hover:text-white'
             }`}
           >
-            {ownedOnly ? `Owned Only (${ownedUniqueCount})` : 'Show All 217'}
+            {ownedOnly ? `Owned Only (${ownedUniqueCount})` : `Show All ${CARD_CATALOG.length}`}
           </button>
         </div>
 
@@ -550,6 +550,11 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                             · ×2 vs {inspectedMatrix.strongAgainst.join(' & ')}
                           </span>
                         )}
+                      </p>
+                    )}
+                    {inspectedCard.relationship && (
+                      <p className="text-xs font-semibold text-pink-300 mt-1">
+                        ♥ {inspectedCard.relationship.label} · {inspectedCard.relationship.bondBonus}
                       </p>
                     )}
                     {cardOverrides[inspectedCard.id]?.disabled && (

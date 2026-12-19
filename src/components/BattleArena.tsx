@@ -87,6 +87,7 @@ interface RoomView {
 
 interface BattleArenaProps {
   playerName: string;
+  playerUid: string;
   deck: string[];
   cardLevels: Record<string, number>;
   cardOverrides: Record<string, CardOverride>;
@@ -351,6 +352,7 @@ const ArenaLaneCard: React.FC<{
 
 export const BattleArena: React.FC<BattleArenaProps> = ({
   playerName,
+  playerUid,
   deck,
   cardLevels,
   cardOverrides,
@@ -820,8 +822,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           type,
           payload:
             type === 'room:create'
-              ? { name: playerName, discordUserId, deck, cardLevels, requestedCode: codeOrRequested }
-              : { name: playerName, discordUserId, deck, cardLevels, code: codeOrRequested },
+              ? {
+                  name: playerName,
+                  playerUid,
+                  discordUserId,
+                  deck,
+                  cardLevels,
+                  requestedCode: codeOrRequested,
+                }
+              : {
+                  name: playerName,
+                  playerUid,
+                  discordUserId,
+                  deck,
+                  cardLevels,
+                  code: codeOrRequested,
+                },
         })
       );
     };

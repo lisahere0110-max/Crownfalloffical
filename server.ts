@@ -17,11 +17,14 @@ import {
   DEFAULT_GAME_CONFIG,
   getEffectiveCardStats,
   isBanCurrentlyActive,
+  isValidPlayerUid,
+  normalizeGrantTargetKey,
   normalizeTargetKey,
   type BanRecord,
   type CardOverride,
   type LiveGameConfig,
   type LiveRoomSummary,
+  type OnlinePlayerSummary,
   type PackOverride,
   type PlayerGrantRecord,
 } from './src/shared/moderation.ts';
@@ -45,6 +48,7 @@ interface LaneUnit {
 interface PlayerBattleState {
   playerId: string;
   name: string;
+  playerUid?: string;
   discordUserId?: string;
   connected: boolean;
   leaderHp: number;
@@ -72,6 +76,7 @@ interface ClientSession {
   ws: WebSocket;
   playerId: string;
   playerName: string;
+  playerUid: string | null;
   discordUserId: string | null;
   roomCode: string | null;
 }
@@ -79,6 +84,28 @@ interface ClientSession {
 interface AdminRequest extends Request {
   adminActor?: string;
 }
+
+const BOOTSTRAP_OWNER_EMAIL = 'lisahere0110@gmail.com';
+const GOOGLE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+function loadFirebaseProjectId(): string {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
+      if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
+        return parsed.projectId.trim();
+      }
+    }
+  } catch {
+    // Fallback to env var below
+  }
+  return (process.env.FIREBASE_PROJECT_ID || '').trim();
+}
+
+const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
 
 const rooms = new Map<string, RoomState>();
 const sessions = new Map<WebSocket, ClientSession>();
@@ -90,25 +117,170 @@ let serverPackOverrides: Record<string, PackOverride> = {};
 const serverBans = new Map<string, BanRecord>();
 const serverGrants = new Map<string, PlayerGrantRecord>();
 let claimedPasscodeHash: { salt: string; hash: string } | null = null;
+const failedLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function stripWrappingQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function normalizeDiscordId(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const cleaned = stripWrappingQuotes(raw);
+  const mentionMatch = cleaned.match(/^<@!?(\d+)>$/);
+  return mentionMatch ? mentionMatch[1] : cleaned;
+}
 
 function getConfiguredEnvPasscode(): string {
-  return (process.env.ADMIN_PASSCODE ?? '').trim();
+  return stripWrappingQuotes(process.env.ADMIN_PASSCODE ?? '');
 }
 
 function getAllowlistedDiscordIds(): string[] {
-  const raw = (process.env.DISCORD_ADMIN_IDS ?? '').trim();
+  const raw = stripWrappingQuotes(process.env.DISCORD_ADMIN_IDS ?? '');
   if (!raw) return [];
   return raw
-    .split(/[\s,]+/)
-    .map((s) => s.trim())
+    .split(/[\s,;]+/)
+    .map((s) => normalizeDiscordId(s))
     .filter(Boolean);
 }
 
 function isDiscordIdAllowed(discordUserId: string | undefined | null): boolean {
   const allowlist = getAllowlistedDiscordIds();
   if (allowlist.length === 0) return true;
-  if (!discordUserId) return false;
-  return allowlist.includes(discordUserId.trim());
+  const normalized = normalizeDiscordId(discordUserId);
+  if (!normalized) return false;
+  return allowlist.includes(normalized);
+}
+
+function getAllowlistedAdminEmails(): string[] {
+  const extras = stripWrappingQuotes(process.env.ADMIN_EMAILS ?? '')
+    .split(/[\s,;]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set([BOOTSTRAP_OWNER_EMAIL.toLowerCase(), ...extras]));
+}
+
+async function fetchGooglePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && cachedGoogleCerts && now < cachedGoogleCerts.expiresAt) {
+    return cachedGoogleCerts.certs;
+  }
+  const resp = await fetch(GOOGLE_CERTS_URL);
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch Google signing certificates (HTTP ${resp.status}).`);
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const rawMaxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+  const ttlSec = Math.max(60, Math.min(86400, Number.isFinite(rawMaxAgeSec) ? rawMaxAgeSec : 3600));
+  cachedGoogleCerts = { certs, expiresAt: now + ttlSec * 1000 };
+  return certs;
+}
+
+async function verifyFirebaseIdToken(
+  idToken: string
+): Promise<{ uid: string; email: string } | null> {
+  if (!FIREBASE_PROJECT_ID) return null;
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+
+  let header: { alg?: unknown; kid?: unknown };
+  let payload: {
+    aud?: unknown;
+    iss?: unknown;
+    sub?: unknown;
+    exp?: unknown;
+    iat?: unknown;
+    email?: unknown;
+    email_verified?: unknown;
+  };
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    return null;
+  }
+
+  let certs = await fetchGooglePublicCerts(false);
+  let certPem = certs[header.kid];
+  if (!certPem) {
+    certs = await fetchGooglePublicCerts(true);
+    certPem = certs[header.kid];
+  }
+  if (!certPem) return null;
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  let sigValid = false;
+  try {
+    sigValid = verifier.verify(certPem, Buffer.from(sigB64, 'base64url'));
+  } catch {
+    return null;
+  }
+  if (!sigValid) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expectedIssuer = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+  if (payload.aud !== FIREBASE_PROJECT_ID) return null;
+  if (payload.iss !== expectedIssuer) return null;
+  if (typeof payload.sub !== 'string' || payload.sub.length === 0 || payload.sub.length > 128) {
+    return null;
+  }
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) {
+    return null;
+  }
+  if (
+    typeof payload.iat !== 'number' ||
+    !Number.isFinite(payload.iat) ||
+    payload.iat > nowSec + 60
+  ) {
+    return null;
+  }
+  if (payload.email_verified !== true || typeof payload.email !== 'string') {
+    return null;
+  }
+  const email = payload.email.trim().toLowerCase();
+  if (!email) return null;
+  return { uid: payload.sub, email };
+}
+
+function checkLoginRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = failedLoginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= 10) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function recordFailedLogin(ip: string): void {
+  const now = Date.now();
+  const entry = failedLoginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    failedLoginAttempts.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+    return;
+  }
+  entry.count += 1;
+}
+
+function clearFailedLogin(ip: string): void {
+  failedLoginAttempts.delete(ip);
 }
 
 function scryptPasscode(passcode: string, salt: string): string {
@@ -184,10 +356,15 @@ function requireAdminAuth(req: AdminRequest, res: Response, next: NextFunction):
   next();
 }
 
-function findActiveBan(name?: string | null, discordUserId?: string | null): BanRecord | null {
+function findActiveBan(
+  name?: string | null,
+  discordUserId?: string | null,
+  playerUid?: string | null
+): BanRecord | null {
   const keys: string[] = [];
-  if (name && name.trim()) keys.push(normalizeTargetKey(name));
+  if (playerUid && playerUid.trim()) keys.push(normalizeTargetKey(playerUid));
   if (discordUserId && discordUserId.trim()) keys.push(normalizeTargetKey(discordUserId));
+  if (name && name.trim()) keys.push(normalizeTargetKey(name));
 
   for (const key of keys) {
     const rec = serverBans.get(key);
@@ -200,11 +377,13 @@ function findActiveBan(name?: string | null, discordUserId?: string | null): Ban
 
 function findMatchingGrants(
   name?: string | null,
-  discordUserId?: string | null
+  discordUserId?: string | null,
+  playerUid?: string | null
 ): PlayerGrantRecord[] {
   const keys = new Set<string>(['all']);
-  if (name && name.trim()) keys.add(normalizeTargetKey(name));
+  if (playerUid && playerUid.trim()) keys.add(normalizeTargetKey(playerUid));
   if (discordUserId && discordUserId.trim()) keys.add(normalizeTargetKey(discordUserId));
+  if (name && name.trim()) keys.add(normalizeTargetKey(name));
 
   const out: PlayerGrantRecord[] = [];
   for (const grant of serverGrants.values()) {
@@ -231,18 +410,24 @@ function broadcastGlobalModeration(): void {
   }
 }
 
-function pushGrantToMatchingSessions(grant: PlayerGrantRecord): void {
+function pushGrantToMatchingSessions(grant: PlayerGrantRecord): number {
+  let delivered = 0;
   const packet = JSON.stringify({ type: 'admin:grant', payload: grant });
+  const targetKey = normalizeGrantTargetKey(grant.targetKey || grant.targetName);
   for (const [ws, sess] of sessions.entries()) {
     if (ws.readyState !== WebSocket.OPEN) continue;
-    const matchesAll = grant.targetKey === 'all';
-    const matchesName = normalizeTargetKey(sess.playerName) === grant.targetKey;
+    const matchesAll = targetKey === 'all';
+    const matchesUid =
+      Boolean(sess.playerUid) && normalizeTargetKey(sess.playerUid!) === targetKey;
+    const matchesName = normalizeTargetKey(sess.playerName) === targetKey;
     const matchesDiscord =
-      Boolean(sess.discordUserId) && normalizeTargetKey(sess.discordUserId!) === grant.targetKey;
-    if (matchesAll || matchesName || matchesDiscord) {
+      Boolean(sess.discordUserId) && normalizeTargetKey(sess.discordUserId!) === targetKey;
+    if (matchesAll || matchesUid || matchesName || matchesDiscord) {
       ws.send(packet);
+      delivered += 1;
     }
   }
+  return delivered;
 }
 
 function removePlayerFromRoom(room: RoomState, targetPlayerId: string, reason: string): void {
@@ -275,12 +460,14 @@ function removePlayerFromRoom(room: RoomState, targetPlayerId: string, reason: s
 function kickMatchingSessions(targetKey: string, reason: string, banRecord?: BanRecord): number {
   let kicked = 0;
   for (const [ws, sess] of sessions.entries()) {
+    const matchesUid =
+      Boolean(sess.playerUid) && normalizeTargetKey(sess.playerUid!) === targetKey;
     const matchesName = normalizeTargetKey(sess.playerName) === targetKey;
     const matchesDiscord =
       Boolean(sess.discordUserId) && normalizeTargetKey(sess.discordUserId!) === targetKey;
     const matchesId = sess.playerId === targetKey;
 
-    if (!matchesName && !matchesDiscord && !matchesId) continue;
+    if (!matchesUid && !matchesName && !matchesDiscord && !matchesId) continue;
     kicked += 1;
 
     if (sess.roomCode) {
@@ -387,13 +574,15 @@ function setupInitialPlayer(
   name: string,
   rawDeck: unknown,
   rawLevels: unknown,
-  discordUserId?: string | null
+  discordUserId?: string | null,
+  playerUid?: string | null
 ): PlayerBattleState {
   const deck = shuffle(sanitizeDeck(rawDeck));
   const hand = deck.splice(0, 4);
   return {
     playerId,
     name: name.slice(0, 20) || 'Duelist',
+    playerUid: isValidPlayerUid(playerUid) ? playerUid!.trim().toUpperCase() : undefined,
     discordUserId: discordUserId || undefined,
     connected: true,
     leaderHp: MAX_LEADER_HP,
@@ -673,68 +862,185 @@ async function startServer() {
   app.get('/api/live-state', (req, res) => {
     const name = typeof req.query.name === 'string' ? req.query.name : '';
     const discordId = typeof req.query.discordId === 'string' ? req.query.discordId : '';
+    const uid = typeof req.query.uid === 'string' ? req.query.uid : '';
     res.json({
       gameConfig: serverGameConfig,
       cardOverrides: serverCardOverrides,
       packOverrides: serverPackOverrides,
-      activeBan: findActiveBan(name, discordId),
-      grants: findMatchingGrants(name, discordId),
+      activeBan: findActiveBan(name, discordId, uid),
+      grants: findMatchingGrants(name, discordId, uid),
     });
   });
 
   // === ADMIN AUTHENTICATION ROUTES ===
   app.get('/api/admin/status', (_req, res) => {
+    const hasEnvPasscode = Boolean(getConfiguredEnvPasscode());
+    const hasClaimedPasscode = Boolean(claimedPasscodeHash);
     res.json({
-      needsClaim: !getConfiguredEnvPasscode() && !claimedPasscodeHash,
-      hasEnvPasscode: Boolean(getConfiguredEnvPasscode()),
+      needsClaim: false,
+      hasEnvPasscode,
+      hasClaimedPasscode,
+      passcodeEnabled: hasEnvPasscode || hasClaimedPasscode,
+      googleOwnerUnlockAvailable: Boolean(FIREBASE_PROJECT_ID),
       requiresDiscordId: getAllowlistedDiscordIds().length > 0,
     });
   });
 
-  app.post('/api/admin/claim', (req, res) => {
-    if (getConfiguredEnvPasscode() || claimedPasscodeHash) {
-      res.status(409).json({ error: 'Admin passcode is already configured. Please log in.' });
-      return;
-    }
-    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
-    const discordUserId =
-      typeof req.body?.discordUserId === 'string' ? req.body.discordUserId.trim() : '';
+  // Permanently disabled: prevents any unauthenticated visitor from setting a new admin passcode after restarts.
+  app.post('/api/admin/claim', (_req, res) => {
+    res.status(403).json({
+      error:
+        'Open passcode setup is disabled for security. Set ADMIN_PASSCODE in your server Environment Variables or unlock with the verified owner Google account.',
+      needsClaim: false,
+      hasEnvPasscode: Boolean(getConfiguredEnvPasscode()),
+      passcodeEnabled: Boolean(getConfiguredEnvPasscode()) || Boolean(claimedPasscodeHash),
+    });
+  });
 
-    if (passcode.length < 6) {
-      res.status(400).json({ error: 'Admin passcode must be at least 6 characters long.' });
+  app.post('/api/admin/google-login', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const limitCheck = checkLoginRateLimit(clientIp);
+    if (!limitCheck.allowed) {
+      res.status(429).json({
+        error: `Too many failed attempts. Wait ${limitCheck.retryAfterSec}s before trying again.`,
+      });
       return;
     }
+
+    if (!FIREBASE_PROJECT_ID) {
+      res.status(503).json({
+        error: 'Google owner verification is not configured on this server.',
+      });
+      return;
+    }
+
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    const discordUserId = normalizeDiscordId(
+      typeof req.body?.discordUserId === 'string' ? req.body.discordUserId : ''
+    );
+    if (!idToken) {
+      res.status(400).json({ error: 'Missing Google ID token.' });
+      return;
+    }
+
+    let verified: { uid: string; email: string } | null = null;
+    try {
+      verified = await verifyFirebaseIdToken(idToken);
+    } catch {
+      res.status(502).json({
+        error: 'Unable to verify Google signature right now. Please try again in a moment.',
+      });
+      return;
+    }
+
+    if (!verified) {
+      recordFailedLogin(clientIp);
+      res.status(401).json({ error: 'Invalid or expired Google sign-in token.' });
+      return;
+    }
+
+    if (!getAllowlistedAdminEmails().includes(verified.email)) {
+      recordFailedLogin(clientIp);
+      res.status(403).json({
+        error: `Google account ${verified.email} is not authorized to unlock this server console.`,
+      });
+      return;
+    }
+
     if (!isDiscordIdAllowed(discordUserId)) {
-      res.status(403).json({ error: 'Discord ID is not on the moderator allowlist.' });
+      recordFailedLogin(clientIp);
+      res.status(403).json({
+        error: 'Your Discord ID is not on the DISCORD_ADMIN_IDS moderator allowlist.',
+      });
       return;
     }
 
-    const salt = crypto.randomBytes(16).toString('hex');
-    claimedPasscodeHash = { salt, hash: scryptPasscode(passcode, salt) };
-    const actor = discordUserId ? `Discord:${discordUserId}` : 'Primary Admin';
-    res.json({ token: signAdminToken(actor), actor });
+    clearFailedLogin(clientIp);
+    const actor = discordUserId
+      ? `Owner:${verified.email} (Discord:${discordUserId})`
+      : `Owner:${verified.email}`;
+    const hasEnvPasscode = Boolean(getConfiguredEnvPasscode());
+    res.json({
+      token: signAdminToken(actor),
+      actor,
+      hasEnvPasscode,
+      passcodeEnabled: hasEnvPasscode || Boolean(claimedPasscodeHash),
+      viaGoogle: true,
+    });
   });
 
   app.post('/api/admin/login', (req, res) => {
-    if (!getConfiguredEnvPasscode() && !claimedPasscodeHash) {
-      res.status(400).json({ error: 'No admin passcode configured yet. Claim first-run access.' });
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const hasEnvPasscode = Boolean(getConfiguredEnvPasscode());
+    const hasClaimedPasscode = Boolean(claimedPasscodeHash);
+    if (!hasEnvPasscode && !hasClaimedPasscode) {
+      res.status(400).json({
+        error:
+          'No Admin Passcode is currently configured on this server. Unlock with the verified owner Google account below, or set ADMIN_PASSCODE in your host Environment Variables.',
+        needsClaim: false,
+        hasEnvPasscode: false,
+        passcodeEnabled: false,
+      });
       return;
     }
+
+    const limitCheck = checkLoginRateLimit(clientIp);
+    if (!limitCheck.allowed) {
+      res.status(429).json({
+        error: `Too many failed attempts. Wait ${limitCheck.retryAfterSec}s before trying again.`,
+      });
+      return;
+    }
+
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
-    const discordUserId =
-      typeof req.body?.discordUserId === 'string' ? req.body.discordUserId.trim() : '';
+    const discordUserId = normalizeDiscordId(
+      typeof req.body?.discordUserId === 'string' ? req.body.discordUserId : ''
+    );
 
     if (!verifyAdminPasscode(passcode)) {
-      res.status(401).json({ error: 'Invalid admin passcode.' });
+      recordFailedLogin(clientIp);
+      res.status(401).json({
+        error: hasEnvPasscode
+          ? 'Incorrect passcode (checked against server ADMIN_PASSCODE secret).'
+          : 'Incorrect session passcode. Unlock with the owner Google account if the server restarted.',
+      });
       return;
     }
     if (!isDiscordIdAllowed(discordUserId)) {
-      res.status(403).json({ error: 'Discord ID is not on the moderator allowlist.' });
+      recordFailedLogin(clientIp);
+      res.status(403).json({
+        error: 'Your Discord ID is not on the DISCORD_ADMIN_IDS moderator allowlist.',
+      });
       return;
     }
 
+    clearFailedLogin(clientIp);
     const actor = discordUserId ? `Discord:${discordUserId}` : 'Moderator';
-    res.json({ token: signAdminToken(actor), actor });
+    res.json({
+      token: signAdminToken(actor),
+      actor,
+      hasEnvPasscode,
+      passcodeEnabled: true,
+    });
+  });
+
+  app.post('/api/admin/change-passcode', requireAdminAuth, (req, res) => {
+    if (getConfiguredEnvPasscode()) {
+      res.status(400).json({
+        error:
+          'Passcode is managed by the ADMIN_PASSCODE environment variable on your host (Render/AI Studio). Update it there and redeploy.',
+      });
+      return;
+    }
+    const newPasscode =
+      typeof req.body?.newPasscode === 'string' ? req.body.newPasscode.trim() : '';
+    if (newPasscode.length < 6) {
+      res.status(400).json({ error: 'New passcode must be at least 6 characters long.' });
+      return;
+    }
+    const salt = crypto.randomBytes(16).toString('hex');
+    claimedPasscodeHash = { salt, hash: scryptPasscode(newPasscode, salt) };
+    res.json({ ok: true, passcodeEnabled: true });
   });
 
   // === PROTECTED MODERATION CONTROL ROUTES ===
@@ -746,6 +1052,7 @@ async function startServer() {
         .map((p) => ({
           playerId: p.playerId,
           name: p.name,
+          playerUid: p.playerUid,
           discordUserId: p.discordUserId,
           leaderHp: p.leaderHp,
           connected: p.connected,
@@ -759,7 +1066,35 @@ async function startServer() {
         lastEvent: room.lastEvent,
       });
     }
-    res.json({ rooms: list, activeConnections: sessions.size });
+
+    const onlineMap = new Map<string, OnlinePlayerSummary>();
+    for (const [, sess] of sessions.entries()) {
+      const key =
+        sess.playerUid || `${normalizeTargetKey(sess.playerName)}::${sess.discordUserId || ''}`;
+      const existing = onlineMap.get(key);
+      if (existing) {
+        existing.sessions += 1;
+        if (sess.playerName && sess.playerName !== 'Duelist') {
+          existing.name = sess.playerName;
+        }
+        if (sess.discordUserId && !existing.discordUserId) {
+          existing.discordUserId = sess.discordUserId;
+        }
+      } else {
+        onlineMap.set(key, {
+          name: sess.playerName,
+          playerUid: sess.playerUid || undefined,
+          discordUserId: sess.discordUserId || undefined,
+          sessions: 1,
+        });
+      }
+    }
+
+    res.json({
+      rooms: list,
+      activeConnections: sessions.size,
+      onlinePlayers: Array.from(onlineMap.values()),
+    });
   });
 
   app.post('/api/admin/rooms/:code/kick', requireAdminAuth, (req, res) => {
@@ -848,8 +1183,20 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.post('/api/admin/grants/delete', requireAdminAuth, (req, res) => {
+    const grantId = typeof req.body?.grantId === 'string' ? req.body.grantId.trim() : '';
+    if (!grantId) {
+      res.status(400).json({ error: 'grantId is required.' });
+      return;
+    }
+    serverGrants.delete(grantId);
+    res.json({ ok: true });
+  });
+
   app.post('/api/admin/sync', requireAdminAuth, (req, res) => {
     const body = req.body ?? {};
+    let grantDeliveredCount = 0;
+
     if (body.gameConfig && typeof body.gameConfig === 'object') {
       const cfg = body.gameConfig as Partial<LiveGameConfig>;
       serverGameConfig = {
@@ -890,15 +1237,48 @@ async function startServer() {
     }
 
     if (body.grant && typeof body.grant === 'object') {
-      const grant = body.grant as PlayerGrantRecord;
-      if (grant.grantId) {
-        serverGrants.set(grant.grantId, grant);
-        pushGrantToMatchingSessions(grant);
+      const raw = body.grant as Partial<PlayerGrantRecord>;
+      const targetKey = normalizeGrantTargetKey(String(raw.targetKey || raw.targetName || ''));
+      const gold = Math.max(0, Math.min(50000, Math.round(Number(raw.gold) || 0)));
+      const shards = Math.max(0, Math.min(50000, Math.round(Number(raw.shards) || 0)));
+      const requestedCardId = typeof raw.cardId === 'string' ? raw.cardId.trim() : '';
+      const validCardId = requestedCardId && CARD_BY_ID[requestedCardId] ? requestedCardId : '';
+      const cardQty = validCardId
+        ? Math.max(1, Math.min(10, Math.round(Number(raw.cardQty) || 1)))
+        : 0;
+      if (targetKey && (gold > 0 || shards > 0 || (validCardId && cardQty > 0))) {
+        const sanitized: PlayerGrantRecord = {
+          grantId:
+            typeof raw.grantId === 'string' && raw.grantId.trim()
+              ? raw.grantId.trim().slice(0, 80)
+              : `grant_${targetKey}`,
+          targetKey,
+          targetName:
+            typeof raw.targetName === 'string' && raw.targetName.trim()
+              ? raw.targetName.trim().slice(0, 40)
+              : targetKey === 'all'
+                ? 'ALL Players'
+                : targetKey,
+          gold,
+          shards,
+          ...(validCardId ? { cardId: validCardId, cardQty } : {}),
+          note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 160) : '',
+          active: raw.active !== false,
+          issuedBy: typeof raw.issuedBy === 'string' ? raw.issuedBy.slice(0, 128) : 'Admin',
+          createdAtMs:
+            typeof raw.createdAtMs === 'number' && raw.createdAtMs > 0
+              ? Math.floor(raw.createdAtMs)
+              : Date.now(),
+        };
+        serverGrants.set(sanitized.grantId, sanitized);
+        if (sanitized.active) {
+          grantDeliveredCount = pushGrantToMatchingSessions(sanitized);
+        }
       }
     }
 
     broadcastGlobalModeration();
-    res.json({ ok: true });
+    res.json({ ok: true, grantDeliveredCount });
   });
 
   app.post('/api/discord-token', async (req, res) => {
@@ -953,6 +1333,7 @@ async function startServer() {
       ws,
       playerId,
       playerName: 'Duelist',
+      playerUid: null,
       discordUserId: null,
       roomCode: null,
     });
@@ -985,14 +1366,17 @@ async function startServer() {
         if (typeof payload.name === 'string' && payload.name.trim()) {
           sess.playerName = payload.name.trim().slice(0, 20);
         }
+        if (typeof payload.playerUid === 'string' && isValidPlayerUid(payload.playerUid)) {
+          sess.playerUid = payload.playerUid.trim().toUpperCase();
+        }
         if (typeof payload.discordUserId === 'string' && payload.discordUserId.trim()) {
           sess.discordUserId = payload.discordUserId.trim();
         }
-        const activeBan = findActiveBan(sess.playerName, sess.discordUserId);
+        const activeBan = findActiveBan(sess.playerName, sess.discordUserId, sess.playerUid);
         if (activeBan) {
           ws.send(JSON.stringify({ type: 'admin:ban', payload: activeBan }));
         }
-        const grants = findMatchingGrants(sess.playerName, sess.discordUserId);
+        const grants = findMatchingGrants(sess.playerName, sess.discordUserId, sess.playerUid);
         for (const g of grants) {
           ws.send(JSON.stringify({ type: 'admin:grant', payload: g }));
         }
@@ -1001,9 +1385,14 @@ async function startServer() {
 
       if (type === 'room:create') {
         const pname = String(payload.name ?? sess.playerName ?? 'Host').slice(0, 20);
+        const pUid =
+          typeof payload.playerUid === 'string' && isValidPlayerUid(payload.playerUid)
+            ? payload.playerUid.trim().toUpperCase()
+            : sess.playerUid;
         const pdId =
           typeof payload.discordUserId === 'string' ? payload.discordUserId : sess.discordUserId;
         sess.playerName = pname;
+        if (pUid) sess.playerUid = pUid;
         if (pdId) sess.discordUserId = pdId;
 
         if (serverGameConfig.maintenanceMode) {
@@ -1015,7 +1404,7 @@ async function startServer() {
           );
           return;
         }
-        const activeBan = findActiveBan(pname, pdId);
+        const activeBan = findActiveBan(pname, pdId, pUid);
         if (activeBan) {
           ws.send(JSON.stringify({ type: 'admin:ban', payload: activeBan }));
           ws.send(
@@ -1040,7 +1429,8 @@ async function startServer() {
               pname,
               payload.deck,
               payload.cardLevels,
-              pdId
+              pdId,
+              pUid
             );
             existing.status = 'PLAYING';
             existing.turnNumber = 1;
@@ -1057,7 +1447,8 @@ async function startServer() {
           pname,
           payload.deck,
           payload.cardLevels,
-          pdId
+          pdId,
+          pUid
         );
         const weather =
           ARENA_WEATHERS[Math.floor(Math.random() * ARENA_WEATHERS.length)].id;
@@ -1079,9 +1470,14 @@ async function startServer() {
 
       if (type === 'room:join') {
         const pname = String(payload.name ?? sess.playerName ?? 'Challenger').slice(0, 20);
+        const pUid =
+          typeof payload.playerUid === 'string' && isValidPlayerUid(payload.playerUid)
+            ? payload.playerUid.trim().toUpperCase()
+            : sess.playerUid;
         const pdId =
           typeof payload.discordUserId === 'string' ? payload.discordUserId : sess.discordUserId;
         sess.playerName = pname;
+        if (pUid) sess.playerUid = pUid;
         if (pdId) sess.discordUserId = pdId;
 
         if (serverGameConfig.maintenanceMode) {
@@ -1093,7 +1489,7 @@ async function startServer() {
           );
           return;
         }
-        const activeBan = findActiveBan(pname, pdId);
+        const activeBan = findActiveBan(pname, pdId, pUid);
         if (activeBan) {
           ws.send(JSON.stringify({ type: 'admin:ban', payload: activeBan }));
           ws.send(
@@ -1120,7 +1516,8 @@ async function startServer() {
           pname,
           payload.deck,
           payload.cardLevels,
-          pdId
+          pdId,
+          pUid
         );
         room.status = 'PLAYING';
         room.turnNumber = 1;

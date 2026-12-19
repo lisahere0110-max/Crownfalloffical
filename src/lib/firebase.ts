@@ -32,6 +32,7 @@ import {
   LiveGameConfig,
   PackOverride,
   PlayerGrantRecord,
+  normalizeGrantTargetKey,
   normalizeTargetKey,
 } from '../shared/moderation';
 
@@ -222,12 +223,14 @@ export function subscribePublicModerationState(handlers: {
 
 export async function checkPlayerBanInFirestore(
   playerName: string,
-  discordUserId?: string | null
+  discordUserId?: string | null,
+  playerUid?: string | null
 ): Promise<BanRecord | null> {
-  const keys = [normalizeTargetKey(playerName)];
-  if (discordUserId) keys.push(normalizeTargetKey(discordUserId));
+  const keySet = new Set<string>([normalizeTargetKey(playerName)]);
+  if (playerUid) keySet.add(normalizeTargetKey(playerUid));
+  if (discordUserId) keySet.add(normalizeTargetKey(discordUserId));
 
-  for (const key of keys) {
+  for (const key of keySet) {
     const path = `banned_players/${key}`;
     try {
       const snap = await getDoc(doc(db, 'banned_players', key));
@@ -254,13 +257,15 @@ export async function checkPlayerBanInFirestore(
 
 export async function checkPlayerGrantsInFirestore(
   playerName: string,
-  discordUserId?: string | null
+  discordUserId?: string | null,
+  playerUid?: string | null
 ): Promise<PlayerGrantRecord[]> {
-  const keys = [`grant_${normalizeTargetKey(playerName)}`, 'grant_all'];
-  if (discordUserId) keys.push(`grant_${normalizeTargetKey(discordUserId)}`);
+  const keySet = new Set<string>(['grant_all', `grant_${normalizeGrantTargetKey(playerName)}`]);
+  if (playerUid) keySet.add(`grant_${normalizeTargetKey(playerUid)}`);
+  if (discordUserId) keySet.add(`grant_${normalizeTargetKey(discordUserId)}`);
 
   const found: PlayerGrantRecord[] = [];
-  for (const grantId of keys) {
+  for (const grantId of keySet) {
     const path = `player_grants/${grantId}`;
     try {
       const snap = await getDoc(doc(db, 'player_grants', grantId));
@@ -277,6 +282,8 @@ export async function checkPlayerGrantsInFirestore(
             targetName: String(d.targetName || ''),
             gold: Number(d.gold || 0),
             shards: Number(d.shards || 0),
+            cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
+            cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
             note: String(d.note || ''),
             active: Boolean(d.active),
             issuedBy: String(d.issuedBy || ''),
@@ -289,6 +296,58 @@ export async function checkPlayerGrantsInFirestore(
     }
   }
   return found;
+}
+
+export function subscribePlayerGrants(
+  playerName: string,
+  discordUserId: string | null | undefined,
+  playerUid: string | null | undefined,
+  onGrant: (grant: PlayerGrantRecord) => void
+): () => void {
+  const keySet = new Set<string>(['grant_all', `grant_${normalizeGrantTargetKey(playerName)}`]);
+  if (playerUid) keySet.add(`grant_${normalizeTargetKey(playerUid)}`);
+  if (discordUserId) keySet.add(`grant_${normalizeTargetKey(discordUserId)}`);
+
+  const unsubs: (() => void)[] = [];
+  for (const grantId of keySet) {
+    const path = `player_grants/${grantId}`;
+    const unsub = onSnapshot(
+      doc(db, 'player_grants', grantId),
+      (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        if (!d.active) return;
+        const ts =
+          d.createdAt && typeof d.createdAt.toMillis === 'function'
+            ? d.createdAt.toMillis()
+            : undefined;
+        // Skip local pending writes that don't have the authoritative server timestamp yet
+        if (!ts) return;
+        onGrant({
+          grantId: String(d.grantId || grantId),
+          targetKey: String(d.targetKey || ''),
+          targetName: String(d.targetName || ''),
+          gold: Number(d.gold || 0),
+          shards: Number(d.shards || 0),
+          cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
+          cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
+          note: String(d.note || ''),
+          active: Boolean(d.active),
+          issuedBy: String(d.issuedBy || ''),
+          createdAtMs: ts,
+        });
+      },
+      (err) => {
+        // Log non-fatal listener error without crashing player session
+        console.warn(`Grant listener notice (${path}):`, err instanceof Error ? err.message : err);
+      }
+    );
+    unsubs.push(unsub);
+  }
+
+  return () => {
+    for (const u of unsubs) u();
+  };
 }
 
 // === ADMIN FIRESTORE MUTATIONS ===
@@ -423,30 +482,69 @@ export async function saveGrantToFirestore(
   targetName: string,
   gold: number,
   shards: number,
-  note: string
+  note: string,
+  cardId = '',
+  cardQty = 0
 ): Promise<PlayerGrantRecord> {
   const { uid } = await requireCloudAdmin();
-  const targetKey = normalizeTargetKey(targetName);
+  const targetKey = normalizeGrantTargetKey(targetName);
   const grantId = `grant_${targetKey}`;
   const path = `player_grants/${grantId}`;
+  const ref = doc(db, 'player_grants', grantId);
+  const cleanCardId = cardId.trim().slice(0, 80);
+  const cleanCardQty = cleanCardId ? Math.max(1, Math.min(10, Math.round(cardQty || 1))) : 0;
   const record: PlayerGrantRecord = {
     grantId,
     targetKey,
-    targetName: targetName.trim().slice(0, 40) || 'Player',
+    targetName:
+      targetKey === 'all' ? 'ALL Players' : targetName.trim().slice(0, 40) || 'Player',
     gold: Math.max(0, Math.min(50000, Math.round(gold))),
     shards: Math.max(0, Math.min(50000, Math.round(shards))),
+    cardId: cleanCardId || undefined,
+    cardQty: cleanCardQty || undefined,
     note: note.trim().slice(0, 160),
     active: true,
     issuedBy: uid,
   };
   try {
-    await setDoc(doc(db, 'player_grants', grantId), {
-      ...record,
+    await setDoc(ref, {
+      grantId: record.grantId,
+      targetKey: record.targetKey,
+      targetName: record.targetName,
+      gold: record.gold,
+      shards: record.shards,
+      cardId: cleanCardId,
+      cardQty: cleanCardQty,
+      note: record.note,
+      active: record.active,
+      issuedBy: record.issuedBy,
       createdAt: serverTimestamp(),
     });
-    return { ...record, createdAtMs: Date.now() };
+    // Read back authoritative Firestore server timestamp so WS push & Firestore share one claimKey
+    let serverCreatedAtMs: number | undefined;
+    try {
+      const savedSnap = await getDoc(ref);
+      const ts = savedSnap.data()?.createdAt;
+      if (ts && typeof ts.toMillis === 'function') {
+        serverCreatedAtMs = ts.toMillis();
+      }
+    } catch {
+      // Fallback below
+    }
+    return { ...record, createdAtMs: serverCreatedAtMs ?? Date.now() };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteGrantFromFirestore(grantId: string): Promise<void> {
+  await requireCloudAdmin();
+  const cleanId = grantId.trim();
+  const path = `player_grants/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'player_grants', cleanId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
@@ -510,6 +608,8 @@ export async function fetchAdminDashboardLists(): Promise<{
         targetName: String(d.targetName || ''),
         gold: Number(d.gold || 0),
         shards: Number(d.shards || 0),
+        cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
+        cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
         note: String(d.note || ''),
         active: Boolean(d.active),
         issuedBy: String(d.issuedBy || ''),

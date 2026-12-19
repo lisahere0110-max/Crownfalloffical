@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Swords,
   PackageOpen,
   Layers,
   Award,
   BookOpen,
+  ChevronLeft,
   ChevronRight,
   X,
+  Copy,
+  Check,
+  Heart,
 } from 'lucide-react';
 import {
   ALL_ELEMENTS,
@@ -25,12 +29,49 @@ import { EnergyBadge, TradingCard } from './TradingCard';
 interface HomeHubProps {
   save: PlayerSave;
   onNavigate: (tab: 'battle' | 'packs' | 'binder' | 'quests') => void;
+  onStartTutorial?: () => void;
 }
 
-export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate }) => {
+export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutorial }) => {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [aceFlipped, setAceFlipped] = useState(false);
+  const [featuredCoupleIdx, setFeaturedCoupleIdx] = useState<0 | 1>(0);
+  const [coupleFlipped, setCoupleFlipped] = useState(false);
   const [selectedEl, setSelectedEl] = useState<CombatElement>('Fire');
+  const [uidCopied, setUidCopied] = useState(false);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const didSwipeRef = useRef(false);
+
+  const switchCoupleCard = (nextIdx: 0 | 1) => {
+    setFeaturedCoupleIdx(nextIdx);
+    setCoupleFlipped(false);
+  };
+
+  const handleCoupleSwipeStart = (x: number, y: number) => {
+    swipeStartRef.current = { x, y };
+    didSwipeRef.current = false;
+  };
+
+  const handleCoupleSwipeEnd = (x: number, y: number) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start) return;
+    const dx = x - start.x;
+    const dy = y - start.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+      didSwipeRef.current = true;
+      switchCoupleCard(featuredCoupleIdx === 0 ? 1 : 0);
+      window.setTimeout(() => {
+        didSwipeRef.current = false;
+      }, 120);
+    }
+  };
+
+  const handleCopyUid = () => {
+    navigator.clipboard?.writeText(save.playerUid).catch(() => {});
+    setUidCopied(true);
+    setTimeout(() => setUidCopied(false), 1800);
+  };
 
   const activeDeck = save.decks[save.activeDeckIdx];
   const aceCardId =
@@ -42,6 +83,10 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate }) => {
 
   const aceCard = CARD_BY_ID[aceCardId] ?? CARD_CATALOG[2];
   const aceLevel = save.cardLevels[aceCard.id] ?? 1;
+  const quincyCard = CARD_BY_ID['quincy-sovereign'];
+  const saraCard = CARD_BY_ID['sara-lumina'];
+  const quincyOwned = quincyCard ? (save.collection[quincyCard.id] ?? 0) > 0 : false;
+  const saraOwned = saraCard ? (save.collection[saraCard.id] ?? 0) > 0 : false;
   const rank = getDuelistRank(save.xp);
   const discoveredCount = CARD_CATALOG.filter((c) => (save.collection[c.id] ?? 0) > 0).length;
   const matrixEntry = ELEMENT_MATRIX[selectedEl];
@@ -87,6 +132,25 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate }) => {
               Collect {CARD_CATALOG.length} cards across 20 elements, open {BOOSTER_PACKS.length}{' '}
               booster series, unlock 5-ability kits up to Lv. 5, and duel live in Discord.
             </p>
+            <div className="mt-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyUid}
+                className="min-h-[34px] px-3 rounded-xl bg-[#151C2A] border border-white/15 hover:border-amber-400/50 text-xs font-mono text-amber-200 inline-flex items-center gap-2 cursor-pointer transition-colors"
+                title="Copy your permanent Player UID for gifts"
+              >
+                <span className="text-slate-400">UID:</span>
+                <span className="font-bold tracking-wider">{save.playerUid}</span>
+                {uidCopied ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                )}
+              </button>
+              {uidCopied && (
+                <span className="text-[11px] text-emerald-300 font-semibold">Copied!</span>
+              )}
+            </div>
           </div>
 
           {/* Primary Action Buttons */}
@@ -162,6 +226,163 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate }) => {
           </div>
         </div>
       </div>
+
+      {/* Featured Legendary Couple: Swipeable Single-Card Showcase (Quincy & Sara) */}
+      {quincyCard && saraCard && (() => {
+        const activeCoupleCard = featuredCoupleIdx === 0 ? quincyCard : saraCard;
+        const activeOwned = featuredCoupleIdx === 0 ? quincyOwned : saraOwned;
+        const activeBadge = featuredCoupleIdx === 0 ? '#1 POWER' : '#2 POWER';
+        const activePowerLabel =
+          featuredCoupleIdx === 0
+            ? 'Quincy · #1 Most Powerful · 380 HP · 260 DMG'
+            : 'Sara · #2 Most Powerful · 355 HP · 235 DMG';
+
+        return (
+          <section
+            aria-label="Featured Couple: Quincy and Sara"
+            className="rounded-2xl bg-[#151C2A] border border-pink-400/25 p-5 sm:p-6 space-y-5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-pink-300 inline-flex items-center gap-1.5">
+                  <Heart className="w-3.5 h-3.5 fill-pink-400 text-pink-400" aria-hidden="true" />
+                  <span>Crownfall Legends · Boyfriend &amp; Girlfriend</span>
+                </p>
+                <h2
+                  style={{ fontFamily: 'var(--font-display)' }}
+                  className="text-xl sm:text-2xl font-bold text-white mt-0.5"
+                >
+                  {activeCoupleCard.name}
+                </h2>
+              </div>
+              <p className="text-xs text-slate-400">
+                Swipe left or right to see {featuredCoupleIdx === 0 ? 'Sara' : 'Quincy'} · Tap card to flip
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+              {/* Single Swipeable Card Viewport */}
+              <div className="lg:col-span-6 flex flex-col items-center gap-3">
+                <div className="flex items-center justify-center gap-3 sm:gap-5 w-full">
+                  <button
+                    type="button"
+                    onClick={() => switchCoupleCard(featuredCoupleIdx === 0 ? 1 : 0)}
+                    aria-label="Previous legendary card"
+                    className="min-h-[44px] min-w-[44px] rounded-xl bg-[#0E131D] border border-white/15 text-slate-200 hover:border-amber-400/50 hover:text-amber-300 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+                  </button>
+
+                  <div
+                    onPointerDown={(e) => handleCoupleSwipeStart(e.clientX, e.clientY)}
+                    onPointerUp={(e) => handleCoupleSwipeEnd(e.clientX, e.clientY)}
+                    onTouchStart={(e) => {
+                      const t = e.touches[0];
+                      if (t) handleCoupleSwipeStart(t.clientX, t.clientY);
+                    }}
+                    onTouchEnd={(e) => {
+                      const t = e.changedTouches[0];
+                      if (t) handleCoupleSwipeEnd(t.clientX, t.clientY);
+                    }}
+                    className="w-full max-w-[330px] touch-pan-y select-none"
+                  >
+                    <TradingCard
+                      key={activeCoupleCard.id}
+                      card={activeCoupleCard}
+                      level={save.cardLevels[activeCoupleCard.id] ?? 1}
+                      size="lg"
+                      isFlipped={coupleFlipped}
+                      interactiveTilt={true}
+                      autoShimmer={true}
+                      onClick={() => {
+                        if (didSwipeRef.current) return;
+                        setCoupleFlipped((p) => !p);
+                      }}
+                      badgeText={activeBadge}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => switchCoupleCard(featuredCoupleIdx === 0 ? 1 : 0)}
+                    aria-label="Next legendary card"
+                    className="min-h-[44px] min-w-[44px] rounded-xl bg-[#0E131D] border border-white/15 text-slate-200 hover:border-amber-400/50 hover:text-amber-300 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Switcher Tabs (Quincy / Sara) */}
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#0E131D] border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => switchCoupleCard(0)}
+                    className={`min-h-[34px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      featuredCoupleIdx === 0
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Quincy (#1)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchCoupleCard(1)}
+                    className={`min-h-[34px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      featuredCoupleIdx === 1
+                        ? 'bg-pink-500 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Sara (#2)
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Card Details & Bond Info */}
+              <div className="lg:col-span-6 space-y-4">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-mono tabular-nums text-amber-300 font-semibold">
+                    {activePowerLabel}
+                  </p>
+                  <p className="text-sm text-pink-300 font-semibold inline-flex items-center gap-1.5">
+                    <Heart className="w-4 h-4 fill-pink-400 text-pink-400" aria-hidden="true" />
+                    <span>{activeCoupleCard.relationship?.label}</span>
+                  </p>
+                  <p className="text-xs text-slate-300 leading-relaxed max-w-md pt-1">
+                    <span className="text-white font-semibold">Twin Heart Bond:</span>{' '}
+                    Quincy is Sara&apos;s Boyfriend (#1 most powerful card in Crownfall) and Sara is Quincy&apos;s Girlfriend (#2 most powerful card in Crownfall).
+                  </p>
+                </div>
+
+                <div className="text-xs text-slate-400">
+                  Status:{' '}
+                  <span className={activeOwned ? 'text-emerald-300 font-semibold' : 'text-slate-200 font-semibold'}>
+                    {activeOwned ? 'In Your Collection' : 'Available via Crafting, Packs, or Admin Gift'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('binder')}
+                    className="min-h-[42px] px-5 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    View in Binder
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('packs')}
+                    className="min-h-[42px] px-5 rounded-xl bg-[#0E131D] border border-white/15 text-xs font-semibold text-slate-200 hover:border-amber-400/40 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Open Packs
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Interactive 20-Element Matrix + 3-Step Format */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 border-t border-white/10">
@@ -331,6 +552,21 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate }) => {
                 , scaling HP/ATK and unlocking all 5 combat abilities!
               </p>
             </div>
+
+            {onStartTutorial && (
+              <div className="pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRulesOpen(false);
+                    onStartTutorial();
+                  }}
+                  className="min-h-[44px] w-full px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition-colors cursor-pointer"
+                >
+                  Replay Interactive Tutorial
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

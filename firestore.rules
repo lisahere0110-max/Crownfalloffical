@@ -103,12 +103,14 @@ service cloud.firestore {
 
     function isValidPlayerGrant(data, grantId) {
       return data.keys().hasAll(['grantId', 'targetKey', 'targetName', 'gold', 'shards', 'note', 'active', 'issuedBy', 'createdAt'])
-        && data.keys().hasOnly(['grantId', 'targetKey', 'targetName', 'gold', 'shards', 'note', 'active', 'issuedBy', 'createdAt'])
+        && data.keys().hasOnly(['grantId', 'targetKey', 'targetName', 'gold', 'shards', 'cardId', 'cardQty', 'note', 'active', 'issuedBy', 'createdAt'])
         && data.grantId is string && data.grantId == grantId && data.grantId.size() <= 80 && data.grantId.matches('^[a-zA-Z0-9_\\-]+$')
         && data.targetKey is string && data.targetKey.size() >= 1 && data.targetKey.size() <= 80 && data.targetKey.matches('^[a-z0-9_\\-]+$')
         && data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 40
         && data.gold is number && data.gold >= 0 && data.gold <= 50000
         && data.shards is number && data.shards >= 0 && data.shards <= 50000
+        && (!('cardId' in data) || (data.cardId is string && data.cardId.size() <= 80 && (data.cardId == '' || data.cardId.matches('^[a-zA-Z0-9_\\-]+$'))))
+        && (!('cardQty' in data) || (data.cardQty is number && data.cardQty >= 0 && data.cardQty <= 10))
         && data.note is string && data.note.size() <= 160
         && data.active is bool
         && data.issuedBy is string && data.issuedBy == request.auth.uid && data.issuedBy.size() <= 128
@@ -214,6 +216,8 @@ service cloud.firestore {
           'targetName',
           'gold',
           'shards',
+          'cardId',
+          'cardQty',
           'note',
           'active',
           'issuedBy',

@@ -32,6 +32,13 @@ import {
   type GameCard,
 } from '../shared/cards';
 import { type CardOverride, getEffectiveCardStats } from '../shared/moderation';
+import quincyArtUrl from '../assets/images/quincy_anime_boy_1797643751475.jpg';
+import saraArtUrl from '../assets/images/sara_anime_girl_1797643750979.jpg';
+
+const BUNDLED_CARD_ART: Record<string, string> = {
+  'quincy-sovereign': quincyArtUrl,
+  'sara-lumina': saraArtUrl,
+};
 
 interface TradingCardProps {
   card: GameCard;
@@ -386,22 +393,24 @@ export const TradingCard: React.FC<TradingCardProps> = ({
             >
               {/* Art Layer with Elemental Atmospheric Tint */}
               <div className="absolute inset-0 z-0 overflow-hidden bg-[#090D16]">
-                {card.imageUrl && !imgFailed ? (
+                {(BUNDLED_CARD_ART[card.id] || card.imageUrl) && !imgFailed ? (
                   <>
                     <img
-                      src={card.imageUrl}
+                      src={BUNDLED_CARD_ART[card.id] || card.imageUrl}
                       alt={`${card.name} trading card artwork`}
                       referrerPolicy="no-referrer"
                       onError={() => setImgFailed(true)}
                       className={`w-full h-full object-cover ${
-                        card.stage === 'Basic'
-                          ? 'scale-[1.06] object-center'
-                          : card.stage === 'Stage 1'
-                            ? 'scale-[1.1] object-top'
-                            : 'scale-[1.03] object-center'
+                        card.relationship
+                          ? 'scale-[1.03] object-top'
+                          : card.stage === 'Basic'
+                            ? 'scale-[1.06] object-center'
+                            : card.stage === 'Stage 1'
+                              ? 'scale-[1.1] object-top'
+                              : 'scale-[1.03] object-center'
                       }`}
                     />
-                    {card.element !== 'Star' && (
+                    {card.element !== 'Star' && !card.relationship && (
                       <div
                         aria-hidden="true"
                         className={`pointer-events-none absolute inset-0 bg-gradient-to-tr ${
@@ -575,8 +584,18 @@ export const TradingCard: React.FC<TradingCardProps> = ({
                   </div>
                 )}
 
+                {!isCompact && card.relationship && (
+                  <p className="mt-1.5 text-[9.5px] font-semibold text-pink-300 flex items-center gap-1 truncate">
+                    <Heart
+                      className="w-2.5 h-2.5 fill-pink-400 text-pink-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{card.relationship.label}</span>
+                  </p>
+                )}
+
                 {!isCompact && (
-                  <div className="mt-2 pt-1.5 border-t border-white/15 flex items-center justify-between text-[9.5px] text-slate-400">
+                  <div className="mt-1.5 pt-1.5 border-t border-white/15 flex items-center justify-between text-[9.5px] text-slate-400">
                     <span className="truncate font-mono tabular-nums">
                       {card.collectorNumber} · {theme.code} · {card.element}
                     </span>

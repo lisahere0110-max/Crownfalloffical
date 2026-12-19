@@ -56,6 +56,8 @@ export interface PlayerGrantRecord {
   targetName: string;
   gold: number;
   shards: number;
+  cardId?: string;
+  cardQty?: number;
   note: string;
   active: boolean;
   issuedBy: string;
@@ -80,6 +82,7 @@ export interface AuditLogEntry {
 export interface LiveRoomPlayerSummary {
   playerId: string;
   name: string;
+  playerUid?: string;
   discordUserId?: string;
   leaderHp: number;
   connected: boolean;
@@ -94,6 +97,36 @@ export interface LiveRoomSummary {
   lastEvent: string;
 }
 
+export interface OnlinePlayerSummary {
+  name: string;
+  playerUid?: string;
+  discordUserId?: string;
+  sessions: number;
+}
+
+const UID_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+export function generatePlayerUid(): string {
+  const bytes = new Uint8Array(6);
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let code = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    code += UID_CHARS[bytes[i] % UID_CHARS.length];
+  }
+  return `CF-${code}`;
+}
+
+export function isValidPlayerUid(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  return /^CF-[A-Z0-9]{6}$/i.test(raw.trim());
+}
+
 export function normalizeTargetKey(raw: string): string {
   const cleaned = raw
     .trim()
@@ -101,6 +134,22 @@ export function normalizeTargetKey(raw: string): string {
     .replace(/[^a-z0-9_\-]+/g, '_')
     .replace(/^_+|_+$/g, '');
   return cleaned.slice(0, 72) || 'player';
+}
+
+export function normalizeGrantTargetKey(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (
+    trimmed === 'all' ||
+    trimmed === '@all' ||
+    trimmed === 'everyone' ||
+    trimmed === '@everyone' ||
+    trimmed === 'all players' ||
+    trimmed === 'all_players' ||
+    trimmed === '*'
+  ) {
+    return 'all';
+  }
+  return normalizeTargetKey(raw);
 }
 
 export function isBanCurrentlyActive(ban: BanRecord | null | undefined, nowMs = Date.now()): boolean {

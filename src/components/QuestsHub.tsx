@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Coins, Gem, ShieldCheck } from 'lucide-react';
+import { Award, CheckCircle2, Coins, Gem, ShieldCheck, Copy, Check } from 'lucide-react';
 import {
   BOT_CHALLENGERS,
   QUEST_LIST,
@@ -20,8 +20,15 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
   onRenamePlayer,
 }) => {
   const [nameInput, setNameInput] = useState(save.playerName);
+  const [uidCopied, setUidCopied] = useState(false);
   const rank = getDuelistRank(save.xp);
   const xpPct = rank.level >= 5 ? 100 : Math.min(100, Math.round((save.xp / rank.nextXp) * 100));
+
+  const handleCopyUid = () => {
+    navigator.clipboard?.writeText(save.playerUid).catch(() => {});
+    setUidCopied(true);
+    setTimeout(() => setUidCopied(false), 1800);
+  };
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
@@ -77,35 +84,69 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
           </div>
         </div>
 
-        {/* Rename Duelist */}
-        <div className="lg:col-span-5 rounded-xl bg-[#0E131D] border border-white/10 p-4 space-y-2.5">
-          <label
-            htmlFor="duelist-name-input"
-            className="block text-xs font-semibold text-slate-200"
-          >
-            PvP &amp; Discord Display Name
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="duelist-name-input"
-              type="text"
-              value={nameInput}
-              maxLength={18}
-              onChange={(e) => setNameInput(e.target.value)}
-              className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#151C2A] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-400"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (nameInput.trim()) {
-                  soundFx.playCardTap();
-                  onRenamePlayer(nameInput.trim());
-                }
-              }}
-              className="min-h-[42px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
+        {/* Player UID + Rename Duelist */}
+        <div className="lg:col-span-5 space-y-3">
+          <div className="rounded-xl bg-[#0E131D] border border-amber-400/25 p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-amber-300">Your Player UID</span>
+              <span className="text-[10px] text-slate-400">Permanent ID</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <code className="text-base sm:text-lg font-mono font-bold tracking-wider text-white">
+                {save.playerUid}
+              </code>
+              <button
+                type="button"
+                onClick={handleCopyUid}
+                className="min-h-[36px] px-3 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500 hover:text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                {uidCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-snug">
+              Share this UID with moderators to receive direct Gold &amp; Shard gifts even if you change your name.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-[#0E131D] border border-white/10 p-4 space-y-2.5">
+            <label
+              htmlFor="duelist-name-input"
+              className="block text-xs font-semibold text-slate-200"
             >
-              Save
-            </button>
+              PvP &amp; Discord Display Name
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="duelist-name-input"
+                type="text"
+                value={nameInput}
+                maxLength={18}
+                onChange={(e) => setNameInput(e.target.value)}
+                className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#151C2A] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (nameInput.trim()) {
+                    soundFx.playCardTap();
+                    onRenamePlayer(nameInput.trim());
+                  }
+                }}
+                className="min-h-[42px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
+              >
+                Save
+              </button>
+            </div>
           </div>
         </div>
       </div>

@@ -22,8 +22,11 @@ import {
   UserPlus,
   Trash2,
   Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
 } from 'lucide-react';
-import { BOOSTER_PACKS, CARD_CATALOG } from '../shared/cards';
+import { BOOSTER_PACKS, CARD_BY_ID, CARD_CATALOG } from '../shared/cards';
 import {
   AdminUserRecord,
   AuditLogEntry,
@@ -32,9 +35,11 @@ import {
   DEFAULT_GAME_CONFIG,
   LiveGameConfig,
   LiveRoomSummary,
+  OnlinePlayerSummary,
   PackOverride,
   PlayerGrantRecord,
   getEffectiveCardStats,
+  normalizeGrantTargetKey,
   normalizeTargetKey,
 } from '../shared/moderation';
 import {
@@ -43,6 +48,7 @@ import {
   appendAuditLogToFirestore,
   checkIsCloudAdmin,
   deleteCardOverrideFromFirestore,
+  deleteGrantFromFirestore,
   deletePackOverrideFromFirestore,
   fetchAdminDashboardLists,
   fetchCloudAdminsList,
@@ -95,18 +101,26 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [activeTab, setActiveTab] = useState<AdminTab>('rooms');
 
   // Auth Gate State
-  const [needsClaim, setNeedsClaim] = useState(false);
+  const [passcodeEnabled, setPasscodeEnabled] = useState(false);
+  const [hasEnvPasscode, setHasEnvPasscode] = useState(false);
+  const [googleOwnerUnlockAvailable, setGoogleOwnerUnlockAvailable] = useState(true);
   const [requiresDiscordId, setRequiresDiscordId] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
   const [discordIdInput, setDiscordIdInput] = useState(discordUserId ?? '');
   const [authBusy, setAuthBusy] = useState(false);
+  const [googleUnlockBusy, setGoogleUnlockBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [newPasscode, setNewPasscode] = useState('');
+  const [showNewPasscode, setShowNewPasscode] = useState(false);
+  const [passcodeSaving, setPasscodeSaving] = useState(false);
 
   // Feedback Banner
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   // Rooms & Bans
   const [rooms, setRooms] = useState<LiveRoomSummary[]>([]);
+  const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerSummary[]>([]);
   const [activeConnections, setActiveConnections] = useState(0);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [banTarget, setBanTarget] = useState('');
@@ -131,9 +145,25 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [grantTarget, setGrantTarget] = useState('');
   const [grantGold, setGrantGold] = useState('250');
   const [grantShards, setGrantShards] = useState('50');
+  const [grantCardId, setGrantCardId] = useState('');
+  const [grantCardQty, setGrantCardQty] = useState('1');
+  const [grantCardSearch, setGrantCardSearch] = useState('');
   const [grantNote, setGrantNote] = useState('Arena Moderator Gift');
   const [grantsList, setGrantsList] = useState<PlayerGrantRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  const grantCardMatches = useMemo(() => {
+    const q = grantCardSearch.trim().toLowerCase();
+    const list = q
+      ? CARD_CATALOG.filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.element.toLowerCase().includes(q) ||
+            c.rarity.toLowerCase().includes(q)
+        )
+      : CARD_CATALOG;
+    return list.slice(0, 8);
+  }, [grantCardSearch]);
 
   // Cloud Admin Verification & Moderator Access List
   const [cloudAdmin, setCloudAdmin] = useState<{
@@ -175,7 +205,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     fetch('/api/admin/status')
       .then((r) => r.json())
       .then((data) => {
-        setNeedsClaim(Boolean(data.needsClaim));
+        const envSet = Boolean(data.hasEnvPasscode);
+        setHasEnvPasscode(envSet);
+        setPasscodeEnabled(
+          typeof data.passcodeEnabled === 'boolean'
+            ? data.passcodeEnabled
+            : envSet || Boolean(data.hasClaimedPasscode)
+        );
+        if (typeof data.googleOwnerUnlockAvailable === 'boolean') {
+          setGoogleOwnerUnlockAvailable(data.googleOwnerUnlockAvailable);
+        }
         setRequiresDiscordId(Boolean(data.requiresDiscordId));
       })
       .catch(() => {});
@@ -185,7 +224,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setStatusMsg({ kind, text });
     setTimeout(() => {
       setStatusMsg((curr) => (curr?.text === text ? null : curr));
-    }, 4500);
+    }, 5000);
   };
 
   const syncWithServer = useCallback(
@@ -195,8 +234,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       packOverrides?: Record<string, PackOverride>;
       bans?: BanRecord[];
       grant?: PlayerGrantRecord;
-    }) => {
-      if (!adminToken) return;
+    }): Promise<{ grantDeliveredCount: number }> => {
+      if (!adminToken) return { grantDeliveredCount: 0 };
       const res = await fetch('/api/admin/sync', {
         method: 'POST',
         headers: {
@@ -209,10 +248,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         onSignOutServer();
         throw new Error('Admin session expired. Please unlock again.');
       }
+      const d = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
         throw new Error(d.error || 'Failed to sync with game server.');
       }
+      return { grantDeliveredCount: Number(d.grantDeliveredCount || 0) };
     },
     [adminToken, onSignOutServer]
   );
@@ -230,6 +270,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       }
       const data = await res.json();
       setRooms(Array.isArray(data.rooms) ? data.rooms : []);
+      setOnlinePlayers(Array.isArray(data.onlinePlayers) ? data.onlinePlayers : []);
       setActiveConnections(Number(data.activeConnections || 0));
     } catch {
       showToast('err', 'Could not fetch live PvP rooms.');
@@ -320,27 +361,106 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setAuthError(null);
     setAuthBusy(true);
     try {
-      const endpoint = needsClaim ? '/api/admin/claim' : '/api/admin/login';
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          passcode: passcodeInput,
+          passcode: passcodeInput.trim(),
           discordUserId: discordIdInput.trim(),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (typeof data.passcodeEnabled === 'boolean') {
+          setPasscodeEnabled(data.passcodeEnabled);
+        }
+        if (typeof data.hasEnvPasscode === 'boolean') {
+          setHasEnvPasscode(data.hasEnvPasscode);
+        }
         setAuthError(data.error || 'Authentication failed.');
         return;
       }
       setPasscodeInput('');
-      setNeedsClaim(false);
+      setPasscodeEnabled(true);
+      if (typeof data.hasEnvPasscode === 'boolean') {
+        setHasEnvPasscode(data.hasEnvPasscode);
+      }
       onAuthenticated(data.token, data.actor || 'Moderator');
     } catch {
       setAuthError('Network error reaching Admin server.');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleGoogleOwnerUnlock = async (forceSwitch = false) => {
+    setAuthError(null);
+    setGoogleUnlockBusy(true);
+    try {
+      const user = !forceSwitch && firebaseUser ? firebaseUser : await signInAdminWithGoogle();
+      const idToken = await user.getIdToken(true);
+      const res = await fetch('/api/admin/google-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken,
+          discordUserId: discordIdInput.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAuthError(data.error || 'Google owner verification failed.');
+        return;
+      }
+      if (typeof data.hasEnvPasscode === 'boolean') {
+        setHasEnvPasscode(data.hasEnvPasscode);
+      }
+      if (typeof data.passcodeEnabled === 'boolean') {
+        setPasscodeEnabled(data.passcodeEnabled);
+      }
+      onAuthenticated(data.token, data.actor || `Owner:${user.email}`);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Google sign-in was canceled or blocked.'
+      );
+    } finally {
+      setGoogleUnlockBusy(false);
+    }
+  };
+
+  const handleChangePasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken || newPasscode.trim().length < 6) {
+      showToast('err', 'New passcode must be at least 6 characters.');
+      return;
+    }
+    setPasscodeSaving(true);
+    try {
+      const res = await fetch('/api/admin/change-passcode', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ newPasscode: newPasscode.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        onSignOutServer();
+        showToast('err', 'Session expired. Please unlock again.');
+        return;
+      }
+      if (!res.ok) {
+        showToast('err', data.error || 'Could not update passcode.');
+        return;
+      }
+      setNewPasscode('');
+      setPasscodeEnabled(true);
+      showToast('ok', 'Temporary session Admin Passcode saved (until server restart).');
+    } catch {
+      showToast('err', 'Network error updating passcode.');
+    } finally {
+      setPasscodeSaving(false);
     }
   };
 
@@ -653,21 +773,34 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   // === GRANTS ===
   const handleSendGrant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminToken || !grantTarget.trim()) return;
+    if (!adminToken) {
+      showToast('err', 'Unlock the Admin Console with your passcode first.');
+      return;
+    }
+    if (!grantTarget.trim()) {
+      showToast('err', 'Enter a Player UID (e.g. CF-8K4M9Q), Discord ID, Name, or click ALL.');
+      return;
+    }
     const goldVal = Math.max(0, Math.min(50000, Math.round(Number(grantGold) || 0)));
     const shardsVal = Math.max(0, Math.min(50000, Math.round(Number(grantShards) || 0)));
-    if (goldVal === 0 && shardsVal === 0) {
-      showToast('err', 'Enter Gold or Shards greater than 0.');
+    const selectedCard = grantCardId && CARD_BY_ID[grantCardId] ? CARD_BY_ID[grantCardId] : undefined;
+    const cardQtyVal = selectedCard
+      ? Math.max(1, Math.min(10, Math.round(Number(grantCardQty) || 1)))
+      : 0;
+    if (goldVal === 0 && shardsVal === 0 && !selectedCard) {
+      showToast('err', 'Enter Gold, Shards, or select a Card to gift.');
       return;
     }
 
-    const targetKey = normalizeTargetKey(grantTarget);
+    const targetKey = normalizeGrantTargetKey(grantTarget);
+    const displayTarget = targetKey === 'all' ? 'ALL Players' : grantTarget.trim();
     const localRecord: PlayerGrantRecord = {
       grantId: `grant_${targetKey}`,
       targetKey,
-      targetName: grantTarget.trim(),
+      targetName: displayTarget,
       gold: goldVal,
       shards: shardsVal,
+      ...(selectedCard ? { cardId: selectedCard.id, cardQty: cardQtyVal } : {}),
       note: grantNote.trim() || 'Arena Moderator Gift',
       active: true,
       issuedBy: firebaseUser?.email || adminActor || 'Admin',
@@ -676,34 +809,73 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
     try {
       let finalRecord = localRecord;
+      let savedToCloud = false;
       if (isCloudAdminVerified) {
         finalRecord = await saveGrantToFirestore(
-          grantTarget.trim(),
+          displayTarget,
           goldVal,
           shardsVal,
-          grantNote
+          grantNote,
+          selectedCard?.id || '',
+          cardQtyVal
         );
+        savedToCloud = true;
+        const cardDesc = selectedCard ? `, ${cardQtyVal}× ${selectedCard.name}` : '';
         await persistAudit(
-          'GRANT_CURRENCY',
-          grantTarget.trim(),
-          `+${goldVal} Gold, +${shardsVal} Shards (${grantNote})`
+          selectedCard ? 'GRANT_GIFT_CARD' : 'GRANT_CURRENCY',
+          displayTarget,
+          `+${goldVal} Gold, +${shardsVal} Shards${cardDesc} (${grantNote})`
         );
-        await loadCloudLists();
+      }
+
+      const { grantDeliveredCount } = await syncWithServer({ grant: finalRecord });
+
+      if (savedToCloud) {
+        void loadCloudLists();
       } else {
         setGrantsList((prev) => [
-          localRecord,
-          ...prev.filter((g) => g.grantId !== localRecord.grantId),
+          finalRecord,
+          ...prev.filter((g) => g.grantId !== finalRecord.grantId),
         ]);
       }
 
-      await syncWithServer({ grant: finalRecord });
       setGrantTarget('');
+      setGrantCardId('');
+      setGrantCardQty('1');
+      setGrantCardSearch('');
+      const whereText = savedToCloud ? 'Cloud + Live Server' : 'Live Server (session only)';
+      const summaryParts: string[] = [];
+      if (goldVal > 0) summaryParts.push(`+${goldVal}G`);
+      if (shardsVal > 0) summaryParts.push(`+${shardsVal}S`);
+      if (selectedCard) summaryParts.push(`${cardQtyVal}× ${selectedCard.name}`);
       showToast(
         'ok',
-        `Issued +${goldVal}G & +${shardsVal} Shards to ${finalRecord.targetName}.`
+        `Sent ${summaryParts.join(' · ')} to ${finalRecord.targetName} Mailbox (${whereText} · ${grantDeliveredCount} online match${grantDeliveredCount === 1 ? '' : 'es'}).`
       );
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Failed to send grant.');
+    }
+  };
+
+  const handleDeleteGrant = async (grant: PlayerGrantRecord) => {
+    if (!adminToken) return;
+    try {
+      if (isCloudAdminVerified) {
+        await deleteGrantFromFirestore(grant.grantId);
+        await persistAudit('DELETE_GRANT', grant.targetName, `Removed ${grant.grantId}`);
+      }
+      await fetch('/api/admin/grants/delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ grantId: grant.grantId }),
+      });
+      setGrantsList((prev) => prev.filter((g) => g.grantId !== grant.grantId));
+      showToast('ok', `Removed active gift for ${grant.targetName}.`);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to remove gift.');
     }
   };
 
@@ -827,7 +999,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
         {/* Auth Gate OR Console Tabs */}
         {!adminToken ? (
-          <form onSubmit={handleServerUnlock} className="p-6 sm:p-8 max-w-md mx-auto w-full space-y-5">
+          <div className="p-6 sm:p-8 max-w-md mx-auto w-full space-y-5 overflow-y-auto">
             <div className="text-center space-y-2">
               <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 mx-auto">
                 <Lock className="w-6 h-6" aria-hidden="true" />
@@ -836,12 +1008,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 style={{ fontFamily: 'var(--font-display)' }}
                 className="text-xl font-bold text-white"
               >
-                {needsClaim ? 'Claim Primary Admin Passcode' : 'Unlock Moderator Console'}
+                Unlock Moderator Console
               </h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                {needsClaim
-                  ? 'No ADMIN_PASSCODE env secret is set yet. Create a passcode (6+ chars) to claim moderator control for this server session.'
-                  : 'Enter your server Admin Passcode and Discord ID (if allowlisted) to manage live rooms, bans, broadcasts, and card tuning.'}
+                Restricted to the verified owner Google account or the server{' '}
+                <code className="text-sky-300">ADMIN_PASSCODE</code> secret. Open password creation is permanently disabled.
               </p>
             </div>
 
@@ -851,73 +1022,116 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               </div>
             )}
 
-            <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="admin-passcode-input"
-                  className="block text-xs font-semibold text-slate-300 mb-1.5"
-                >
-                  {needsClaim ? 'Create Admin Passcode (min 6 chars)' : 'Admin Passcode'}
-                </label>
-                <input
-                  id="admin-passcode-input"
-                  type="password"
-                  required
-                  minLength={needsClaim ? 6 : 1}
-                  value={passcodeInput}
-                  onChange={(e) => setPasscodeInput(e.target.value)}
-                  placeholder="Enter secret passcode..."
-                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1019] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-discord-input"
-                  className="block text-xs font-semibold text-slate-300 mb-1.5"
-                >
-                  Discord User ID {requiresDiscordId ? '(Required by Allowlist)' : '(Optional)'}
-                </label>
-                <input
-                  id="admin-discord-input"
-                  type="text"
-                  required={requiresDiscordId}
-                  value={discordIdInput}
-                  onChange={(e) => setDiscordIdInput(e.target.value)}
-                  placeholder="e.g. 123456789012345678"
-                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0B1019] border border-white/15 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-                />
-              </div>
+            <div>
+              <label
+                htmlFor="admin-discord-input"
+                className="block text-xs font-semibold text-slate-300 mb-1.5"
+              >
+                Discord User ID {requiresDiscordId ? '(Required by Allowlist)' : '(Optional)'}
+              </label>
+              <input
+                id="admin-discord-input"
+                type="text"
+                required={requiresDiscordId}
+                value={discordIdInput}
+                onChange={(e) => setDiscordIdInput(e.target.value)}
+                placeholder="e.g. 123456789012345678"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B1019] border border-white/15 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
             </div>
 
-            <button
-              type="submit"
-              disabled={authBusy}
-              className="min-h-[48px] w-full rounded-xl bg-amber-500 text-slate-950 text-sm font-bold hover:bg-amber-400 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Unlock className="w-4 h-4" aria-hidden="true" />
-              <span>{authBusy ? 'Verifying...' : needsClaim ? 'Set Passcode & Unlock' : 'Unlock Console'}</span>
-            </button>
+            {passcodeEnabled ? (
+              <form onSubmit={handleServerUnlock} className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="admin-passcode-input"
+                    className="block text-xs font-semibold text-slate-300 mb-1.5"
+                  >
+                    Admin Passcode
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="admin-passcode-input"
+                      type={showPasscode ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={passcodeInput}
+                      onChange={(e) => setPasscodeInput(e.target.value)}
+                      placeholder="Enter secret passcode..."
+                      className="w-full min-h-[46px] pl-3.5 pr-11 rounded-xl bg-[#0B1019] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasscode((v) => !v)}
+                      aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] rounded-lg text-slate-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                    >
+                      {showPasscode ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-400">
+                    {hasEnvPasscode
+                      ? 'Protected by permanent server ADMIN_PASSCODE secret.'
+                      : 'Temporary session passcode active (clears on server restart).'}
+                  </p>
+                </div>
 
-            <div className="pt-3 border-t border-white/10 text-center space-y-2">
-              <p className="text-[11px] text-slate-400">
-                Optional: Sign in with Google now to persist bans, rules &amp; audit logs in Firebase Firestore.
-              </p>
-              {firebaseUser ? (
-                <p className="text-xs text-emerald-300 font-semibold">
-                  Google Cloud Connected: {firebaseUser.email}
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="min-h-[48px] w-full rounded-xl bg-amber-500 text-slate-950 text-sm font-bold hover:bg-amber-400 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Unlock className="w-4 h-4" aria-hidden="true" />
+                  <span>{authBusy ? 'Verifying...' : 'Unlock with Passcode'}</span>
+                </button>
+              </form>
+            ) : (
+              <div className="rounded-xl bg-[#0B1019] border border-amber-400/25 p-3.5 text-xs text-amber-100/90 leading-relaxed space-y-1">
+                <p className="font-semibold text-amber-300">No server passcode is set yet</p>
+                <p className="text-[11px] text-slate-300">
+                  For permanent password login (and inside Discord where popups are blocked), add{' '}
+                  <code className="text-sky-300">ADMIN_PASSCODE</code> in Render → Environment Variables and redeploy.
                 </p>
-              ) : (
+              </div>
+            )}
+
+            {googleOwnerUnlockAvailable && (
+              <div className="pt-3 border-t border-white/10 space-y-2.5">
+                <p className="text-[11px] text-center text-slate-400">
+                  Owner shortcut: verify with <span className="text-slate-200">{BOOTSTRAP_OWNER_EMAIL}</span> to unlock both Server &amp; Cloud controls.
+                </p>
                 <button
                   type="button"
-                  onClick={() => void handleFirebaseSignIn()}
-                  className="min-h-[42px] px-4 rounded-xl bg-[#192235] border border-sky-400/35 text-sky-200 text-xs font-semibold hover:bg-[#212D46] cursor-pointer"
+                  disabled={googleUnlockBusy}
+                  onClick={() => void handleGoogleOwnerUnlock(false)}
+                  className="min-h-[46px] w-full px-4 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold hover:bg-sky-400 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  Sign in with Google (Firebase Cloud)
+                  <ShieldAlert className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {googleUnlockBusy
+                      ? 'Verifying Owner Account...'
+                      : firebaseUser
+                        ? `Unlock as ${firebaseUser.email}`
+                        : 'Unlock with Owner Google Account'}
+                  </span>
                 </button>
-              )}
-            </div>
-          </form>
+                {firebaseUser && (
+                  <button
+                    type="button"
+                    disabled={googleUnlockBusy}
+                    onClick={() => void handleGoogleOwnerUnlock(true)}
+                    className="w-full text-[11px] text-slate-400 hover:text-white underline cursor-pointer"
+                  >
+                    Switch Google account
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         ) : (
           <>
             {/* Cloud Sign-In / Authorization Reminder */}
@@ -1087,19 +1301,38 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     <span className="font-mono tabular-nums text-[11px] text-emerald-300">
                                       ({p.leaderHp} HP)
                                     </span>
+                                    {p.playerUid && (
+                                      <span className="ml-2 font-mono text-[10px] text-amber-300">
+                                        {p.playerUid}
+                                      </span>
+                                    )}
                                     {p.discordUserId && (
                                       <span className="ml-2 font-mono text-[10px] text-slate-400">
-                                        ID: {p.discordUserId}
+                                        DC: {p.discordUserId}
                                       </span>
                                     )}
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleKickPlayer(r.code, p.playerId, p.name)}
-                                    className="min-h-[32px] px-2.5 rounded-lg bg-[#232E45] text-rose-300 hover:bg-rose-500 hover:text-white text-[11px] font-semibold shrink-0 cursor-pointer"
-                                  >
-                                    Kick
-                                  </button>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setGrantTarget(p.playerUid || p.discordUserId || p.name);
+                                        setActiveTab('grants');
+                                      }}
+                                      className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 text-amber-200 hover:bg-amber-500 hover:text-slate-950 text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      Gift
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleKickPlayer(r.code, p.playerId, p.name)
+                                      }
+                                      className="min-h-[32px] px-2.5 rounded-lg bg-[#232E45] text-rose-300 hover:bg-rose-500 hover:text-white text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      Kick
+                                    </button>
+                                  </div>
                                 </div>
                               ))}
                             </div>
@@ -1125,7 +1358,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         required
                         value={banTarget}
                         onChange={(e) => setBanTarget(e.target.value)}
-                        placeholder="Player Name or Discord User ID..."
+                        placeholder="Player UID (CF-XXXXXX), Discord ID, or Name..."
                         className="w-full min-h-[42px] px-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-400"
                       />
 
@@ -1505,7 +1738,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     </div>
                   </div>
 
-                  {/* 217 Cards Live Balance Editor */}
+                  {/* Live Card Balance Editor */}
                   <div className="space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-white">
@@ -1520,7 +1753,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           type="search"
                           value={cardSearch}
                           onChange={(e) => setCardSearch(e.target.value)}
-                          placeholder="Search 217 cards..."
+                          placeholder={`Search ${CARD_CATALOG.length} cards...`}
                           className="w-full min-h-[38px] pl-9 pr-3 rounded-xl bg-[#0C111B] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                         />
                       </div>
@@ -1650,14 +1883,51 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         <span>Grant Gold &amp; Crown Shards</span>
                       </h3>
 
-                      <input
-                        type="text"
-                        required
-                        value={grantTarget}
-                        onChange={(e) => setGrantTarget(e.target.value)}
-                        placeholder="Player Name, Discord ID, or ALL..."
-                        className="w-full min-h-[42px] px-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-                      />
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-slate-300">
+                            Recipient
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setGrantTarget('ALL')}
+                            className="min-h-[26px] px-2.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold hover:bg-amber-500 hover:text-slate-950 cursor-pointer"
+                          >
+                            Everyone (ALL)
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          value={grantTarget}
+                          onChange={(e) => setGrantTarget(e.target.value)}
+                          placeholder="Player UID (CF-XXXXXX), Discord ID, Name, or ALL..."
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-[#151D2E] border border-white/15 font-mono text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                        />
+                        {onlinePlayers.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {onlinePlayers.slice(0, 8).map((op) => {
+                              const targetVal = op.playerUid || op.discordUserId || op.name;
+                              const label = op.playerUid
+                                ? `${op.name} · ${op.playerUid}`
+                                : op.discordUserId
+                                  ? `${op.name} (${op.discordUserId.slice(-4)})`
+                                  : op.name;
+                              return (
+                                <button
+                                  key={`${op.playerUid || op.name}-${op.discordUserId || 'web'}`}
+                                  type="button"
+                                  onClick={() => setGrantTarget(targetVal)}
+                                  className="min-h-[26px] px-2 rounded-lg bg-[#1A2438] border border-white/10 text-[10px] font-mono text-emerald-300 hover:border-emerald-400/50 cursor-pointer"
+                                  title={`Tap to gift ${targetVal}`}
+                                >
+                                  ● {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
 
                       <div className="grid grid-cols-2 gap-2.5">
                         <label className="space-y-1 text-xs">
@@ -1690,11 +1960,98 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         </label>
                       </div>
 
+                      {/* Optional Card Gift Picker */}
+                      <div className="space-y-2 pt-2 border-t border-white/10">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-300">
+                            Gift Card (Optional)
+                          </span>
+                          {grantCardId && CARD_BY_ID[grantCardId] && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGrantCardId('');
+                                setGrantCardQty('1');
+                              }}
+                              className="text-[11px] text-rose-300 hover:text-rose-200 cursor-pointer"
+                            >
+                              Clear Card
+                            </button>
+                          )}
+                        </div>
+
+                        {grantCardId && CARD_BY_ID[grantCardId] ? (
+                          <div className="rounded-xl bg-[#151D2E] border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-white truncate">
+                                {CARD_BY_ID[grantCardId].name}
+                              </p>
+                              <p className="text-[10px] text-slate-400 truncate">
+                                {CARD_BY_ID[grantCardId].element} ·{' '}
+                                {CARD_BY_ID[grantCardId].rarity}
+                              </p>
+                            </div>
+                            <label className="flex items-center gap-1.5 text-[11px] text-slate-300 shrink-0">
+                              <span>Qty</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={10}
+                                value={grantCardQty}
+                                onChange={(e) => setGrantCardQty(e.target.value)}
+                                className="w-14 min-h-[32px] px-2 rounded-lg bg-[#0C111B] border border-white/15 font-mono tabular-nums text-xs text-white text-center"
+                              />
+                            </label>
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            <div className="relative">
+                              <Search
+                                className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                                aria-hidden="true"
+                              />
+                              <input
+                                type="text"
+                                value={grantCardSearch}
+                                onChange={(e) => setGrantCardSearch(e.target.value)}
+                                placeholder="Search card name, element, or rarity..."
+                                className="w-full min-h-[38px] pl-8 pr-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                              />
+                            </div>
+                            <div className="max-h-[140px] overflow-y-auto space-y-1 pr-0.5">
+                              {grantCardMatches.map((c) => (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setGrantCardId(c.id);
+                                    setGrantCardSearch('');
+                                  }}
+                                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#151D2E] hover:bg-[#1E2A42] border border-white/10 text-left flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+                                >
+                                  <span className="font-semibold text-white truncate">
+                                    {c.name}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 shrink-0">
+                                    {c.element} · {c.rarity}
+                                  </span>
+                                </button>
+                              ))}
+                              {grantCardMatches.length === 0 && (
+                                <p className="text-[11px] text-slate-500 py-1.5 px-1">
+                                  No cards match &ldquo;{grantCardSearch}&rdquo;.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
                       <input
                         type="text"
                         value={grantNote}
                         onChange={(e) => setGrantNote(e.target.value)}
-                        placeholder="Gift note shown to player..."
+                        placeholder="Gift note shown in player Mailbox..."
                         className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500"
                       />
 
@@ -1702,28 +2059,113 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         type="submit"
                         className="min-h-[44px] w-full rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
                       >
-                        Send Live Gift
+                        Send to Player Mailbox
                       </button>
+                      {!isCloudAdminVerified && (
+                        <p className="text-[10px] text-amber-200/80">
+                          Sending in Live Server mode (online players receive immediately). Link Cloud Admin Google account to also save gifts in Firestore for offline players.
+                        </p>
+                      )}
                     </form>
+
+                    {/* Passcode Management Card */}
+                    <div className="rounded-xl bg-[#0C111B] border border-white/10 p-4 space-y-2.5">
+                      <h4 className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                        <span>Moderator Passcode</span>
+                      </h4>
+                      {hasEnvPasscode ? (
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          Locked to your host&apos;s <code className="text-sky-300">ADMIN_PASSCODE</code> environment variable. Change it inside Render / AI Studio settings to rotate it permanently.
+                        </p>
+                      ) : (
+                        <form onSubmit={handleChangePasscode} className="space-y-2">
+                          <p className="text-[11px] text-slate-400 leading-relaxed">
+                            Sets a temporary passcode until the server restarts. For a permanent password, add{' '}
+                            <code className="text-sky-300">ADMIN_PASSCODE</code> in Render Environment Variables.
+                          </p>
+                          <div className="relative">
+                            <input
+                              type={showNewPasscode ? 'text' : 'password'}
+                              minLength={6}
+                              required
+                              value={newPasscode}
+                              onChange={(e) => setNewPasscode(e.target.value)}
+                              placeholder="New passcode (min 6 chars)..."
+                              className="w-full min-h-[38px] pl-3 pr-10 rounded-xl bg-[#151D2E] border border-white/15 text-xs text-white placeholder:text-slate-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowNewPasscode((v) => !v)}
+                              aria-label={showNewPasscode ? 'Hide new passcode' : 'Show new passcode'}
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[30px] min-w-[30px] rounded-lg text-slate-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                            >
+                              {showNewPasscode ? (
+                                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={passcodeSaving}
+                            className="min-h-[36px] w-full rounded-xl bg-[#1B263B] border border-white/15 text-xs font-semibold text-white hover:bg-[#24324D] disabled:opacity-50 cursor-pointer"
+                          >
+                            {passcodeSaving ? 'Updating...' : 'Save Temporary Session Passcode'}
+                          </button>
+                        </form>
+                      )}
+                    </div>
 
                     <div className="space-y-2">
                       <h4 className="text-xs font-bold text-slate-300">
                         Active Rewards ({grantsList.length})
                       </h4>
-                      {grantsList.slice(0, 6).map((g) => (
-                        <div
-                          key={g.grantId}
-                          className="rounded-xl bg-[#0C111B] border border-white/10 px-3 py-2 text-xs flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-bold text-white truncate">{g.targetName}</p>
-                            <p className="text-[11px] text-slate-400 truncate">{g.note}</p>
-                          </div>
-                          <span className="font-mono tabular-nums text-amber-300 font-bold shrink-0">
-                            +{g.gold}G · +{g.shards}S
-                          </span>
+                      {grantsList.length === 0 ? (
+                        <p className="text-xs text-slate-500">No active gifts sent yet.</p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-1">
+                          {grantsList.slice(0, 20).map((g) => {
+                            const giftedCard = g.cardId ? CARD_BY_ID[g.cardId] : undefined;
+                            return (
+                              <div
+                                key={g.grantId}
+                                className="rounded-xl bg-[#0C111B] border border-white/10 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-bold text-white truncate">{g.targetName}</p>
+                                  <p className="text-[11px] text-slate-400 truncate">
+                                    {g.note || 'Moderator Gift'}
+                                    {giftedCard
+                                      ? ` · ${g.cardQty || 1}× ${giftedCard.name}`
+                                      : ''}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="font-mono tabular-nums text-amber-300 font-bold">
+                                    {[
+                                      g.gold > 0 ? `+${g.gold}G` : '',
+                                      g.shards > 0 ? `+${g.shards}S` : '',
+                                      giftedCard ? `${g.cardQty || 1}C` : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteGrant(g)}
+                                    aria-label={`Delete gift for ${g.targetName}`}
+                                    className="min-h-[28px] min-w-[28px] rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500 hover:text-white inline-flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
-                      ))}
+                      )}
                     </div>
                   </div>
 

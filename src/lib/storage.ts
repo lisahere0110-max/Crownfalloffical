@@ -5,10 +5,16 @@ import {
   STARTER_COLLECTION,
   STARTER_DECK,
 } from '../shared/cards';
+import {
+  generatePlayerUid,
+  isValidPlayerUid,
+  type PlayerGrantRecord,
+} from '../shared/moderation';
 
 const STORAGE_KEY = 'crownfall_save_v3';
 
 export interface PlayerSave {
+  playerUid: string;
   playerName: string;
   gold: number;
   shards: number;
@@ -21,8 +27,11 @@ export interface PlayerSave {
   weaknessHits: number;
   claimedQuests: string[];
   claimedGrants: string[];
+  mailbox: PlayerGrantRecord[];
   defeatedBosses: string[];
   soundOn: boolean;
+  hasCompletedWelcome: boolean;
+  hasCompletedTutorial: boolean;
   collection: Record<string, number>;
   cardLevels: Record<string, number>;
   decks: [string[], string[]];
@@ -31,6 +40,7 @@ export interface PlayerSave {
 
 export function loadPlayerSave(): PlayerSave {
   const defaults: PlayerSave = {
+    playerUid: generatePlayerUid(),
     playerName: 'Duelist',
     gold: 400,
     shards: 100,
@@ -43,8 +53,11 @@ export function loadPlayerSave(): PlayerSave {
     weaknessHits: 0,
     claimedQuests: [],
     claimedGrants: [],
+    mailbox: [],
     defeatedBosses: [],
     soundOn: true,
+    hasCompletedWelcome: false,
+    hasCompletedTutorial: false,
     collection: { ...STARTER_COLLECTION },
     cardLevels: {},
     decks: [[...STARTER_DECK], [...STARTER_DECK]],
@@ -59,6 +72,15 @@ export function loadPlayerSave(): PlayerSave {
       window.localStorage.getItem('crownfall_save_v1');
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<PlayerSave> & { deck?: string[] };
+
+    const hasExistingProgress =
+      (typeof parsed.xp === 'number' && parsed.xp > 0) ||
+      (typeof parsed.wins === 'number' && parsed.wins > 0) ||
+      (typeof parsed.losses === 'number' && parsed.losses > 0) ||
+      (typeof parsed.packsOpened === 'number' && parsed.packsOpened > 0) ||
+      (typeof parsed.playerName === 'string' &&
+        parsed.playerName.trim().length > 0 &&
+        parsed.playerName.trim() !== 'Duelist');
 
     const collection: Record<string, number> = { ...STARTER_COLLECTION };
     if (parsed.collection && typeof parsed.collection === 'object') {
@@ -88,7 +110,22 @@ export function loadPlayerSave(): PlayerSave {
       ? [sanitizeOneDeck(parsed.decks[0]), sanitizeOneDeck(parsed.decks[1])]
       : [sanitizeOneDeck(parsed.deck), [...STARTER_DECK]];
 
+    const mailbox: PlayerGrantRecord[] = Array.isArray(parsed.mailbox)
+      ? parsed.mailbox
+          .filter(
+            (m): m is PlayerGrantRecord =>
+              Boolean(m) &&
+              typeof m === 'object' &&
+              typeof m.grantId === 'string' &&
+              m.grantId.length > 0
+          )
+          .slice(0, 50)
+      : [];
+
     return {
+      playerUid: isValidPlayerUid(parsed.playerUid)
+        ? parsed.playerUid!.trim().toUpperCase()
+        : defaults.playerUid,
       playerName:
         typeof parsed.playerName === 'string' && parsed.playerName.trim()
           ? parsed.playerName.trim().slice(0, 18)
@@ -116,8 +153,17 @@ export function loadPlayerSave(): PlayerSave {
           : 0,
       claimedQuests: Array.isArray(parsed.claimedQuests) ? parsed.claimedQuests : [],
       claimedGrants: Array.isArray(parsed.claimedGrants) ? parsed.claimedGrants : [],
+      mailbox,
       defeatedBosses: Array.isArray(parsed.defeatedBosses) ? parsed.defeatedBosses : [],
       soundOn: typeof parsed.soundOn === 'boolean' ? parsed.soundOn : true,
+      hasCompletedWelcome:
+        typeof parsed.hasCompletedWelcome === 'boolean'
+          ? parsed.hasCompletedWelcome
+          : hasExistingProgress,
+      hasCompletedTutorial:
+        typeof parsed.hasCompletedTutorial === 'boolean'
+          ? parsed.hasCompletedTutorial
+          : hasExistingProgress,
       collection,
       cardLevels,
       decks,

@@ -17,9 +17,10 @@ import {
   ShieldBan,
   Wrench,
   Gift,
+  Mail,
   X,
 } from 'lucide-react';
-import { GameCard, MAX_CARD_LEVEL } from './shared/cards';
+import { CARD_BY_ID, CARD_CATALOG, GameCard, MAX_CARD_LEVEL } from './shared/cards';
 import {
   BanRecord,
   CardOverride,
@@ -36,6 +37,7 @@ import {
   checkPlayerBanInFirestore,
   checkPlayerGrantsInFirestore,
   subscribeFirebaseAuth,
+  subscribePlayerGrants,
   subscribePublicModerationState,
 } from './lib/firebase';
 import { HomeHub } from './components/HomeHub';
@@ -45,6 +47,9 @@ import { BinderDeckBuilder } from './components/BinderDeckBuilder';
 import { QuestsHub } from './components/QuestsHub';
 import { DiscordGuideModal } from './components/DiscordGuideModal';
 import { AdminConsoleModal } from './components/AdminConsoleModal';
+import { WelcomeScreen } from './components/WelcomeScreen';
+import { TutorialOverlay, type TutorialTab } from './components/TutorialOverlay';
+import { MailboxModal } from './components/MailboxModal';
 
 type AppTab = 'home' | 'battle' | 'packs' | 'binder' | 'quests';
 
@@ -99,6 +104,14 @@ export default function App() {
   const [activeBan, setActiveBan] = useState<BanRecord | null>(null);
   const [dismissedBanner, setDismissedBanner] = useState('');
   const [toastNotice, setToastNotice] = useState<string | null>(null);
+  const [mailboxOpen, setMailboxOpen] = useState(false);
+
+  // Onboarding Tutorial State
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(
+    () => save.hasCompletedWelcome && !save.hasCompletedTutorial
+  );
+  const [tutorialStep, setTutorialStep] = useState(0);
+  const [tutorialReplay, setTutorialReplay] = useState(false);
 
   // Admin Console Auth & Modal (token stored strictly in React state/memory)
   const [adminOpen, setAdminOpen] = useState(false);
@@ -108,11 +121,43 @@ export default function App() {
 
   const globalWsRef = useRef<WebSocket | null>(null);
   const titlePressTimerRef = useRef<number | null>(null);
+  const claimedKeysRef = useRef<Set<string>>(new Set(save.claimedGrants));
+  const playerIdentityRef = useRef<{
+    name: string;
+    playerUid: string;
+    discordUserId: string | null;
+  }>({
+    name: save.playerName,
+    playerUid: save.playerUid,
+    discordUserId: discordEnv.discordUserId,
+  });
+
+  const mailboxKeysRef = useRef<Set<string>>(
+    new Set(
+      save.mailbox.map((m) => (m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId))
+    )
+  );
 
   useEffect(() => {
     soundFx.enabled = save.soundOn;
     savePlayerData(save);
+    for (const k of save.claimedGrants) {
+      claimedKeysRef.current.add(k);
+    }
+    const nextBoxKeys = new Set<string>();
+    for (const m of save.mailbox) {
+      nextBoxKeys.add(m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId);
+    }
+    mailboxKeysRef.current = nextBoxKeys;
   }, [save]);
+
+  useEffect(() => {
+    playerIdentityRef.current = {
+      name: save.playerName,
+      playerUid: save.playerUid,
+      discordUserId: discordEnv.discordUserId,
+    };
+  }, [save.playerName, save.playerUid, discordEnv.discordUserId]);
 
   useEffect(() => {
     initDiscordActivity().then(setDiscordEnv);
@@ -120,34 +165,132 @@ export default function App() {
 
   const claimGrantsIfNew = useCallback((grants: PlayerGrantRecord[]) => {
     if (!grants || grants.length === 0) return;
-    setSave((prev) => {
-      let addedGold = 0;
-      let addedShards = 0;
-      const newIds: string[] = [];
-      let lastNote = '';
 
-      for (const g of grants) {
-        const claimKey = g.createdAtMs ? `${g.grantId}:${g.createdAtMs}` : g.grantId;
-        if (!g.active || prev.claimedGrants.includes(claimKey)) continue;
-        addedGold += g.gold;
-        addedShards += g.shards;
-        newIds.push(claimKey);
-        lastNote = g.note;
+    const freshMail: PlayerGrantRecord[] = [];
+    for (const g of grants) {
+      if (!g.active) continue;
+      const claimKey = g.createdAtMs ? `${g.grantId}:${g.createdAtMs}` : g.grantId;
+      if (claimedKeysRef.current.has(claimKey) || mailboxKeysRef.current.has(claimKey)) {
+        continue;
       }
+      const goldVal = Math.max(0, Math.round(Number(g.gold) || 0));
+      const shardsVal = Math.max(0, Math.round(Number(g.shards) || 0));
+      const validCardId = g.cardId && CARD_BY_ID[g.cardId] ? g.cardId : undefined;
+      const validCardQty = validCardId
+        ? Math.max(1, Math.min(10, Math.round(Number(g.cardQty) || 1)))
+        : undefined;
+      if (goldVal === 0 && shardsVal === 0 && !validCardId) continue;
 
-      if (newIds.length === 0) return prev;
-      soundFx.playRareReveal();
-      setToastNotice(
-        `Moderator Gift (${lastNote || 'Reward'}): +${addedGold} Gold, +${addedShards} Shards!`
+      mailboxKeysRef.current.add(claimKey);
+      freshMail.push({
+        ...g,
+        gold: goldVal,
+        shards: shardsVal,
+        cardId: validCardId,
+        cardQty: validCardQty,
+      });
+    }
+
+    if (freshMail.length === 0) return;
+
+    soundFx.playRareReveal();
+    const first = freshMail[0];
+    setToastNotice(
+      freshMail.length === 1
+        ? `New Mail (${first.note || 'Moderator Gift'})! Open your Mailbox to claim.`
+        : `${freshMail.length} new gifts arrived! Open your Mailbox to claim.`
+    );
+    setSave((prev) => {
+      const existingKeys = new Set(
+        prev.mailbox.map((m) => (m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId))
       );
+      const uniqueAdd = freshMail.filter((m) => {
+        const k = m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId;
+        return !existingKeys.has(k);
+      });
+      if (uniqueAdd.length === 0) return prev;
       return {
         ...prev,
-        gold: prev.gold + addedGold,
-        shards: prev.shards + addedShards,
-        claimedGrants: [...prev.claimedGrants, ...newIds],
+        mailbox: [...uniqueAdd, ...prev.mailbox].slice(0, 50),
       };
     });
   }, []);
+
+  const handleClaimMailOne = (grant: PlayerGrantRecord) => {
+    const claimKey = grant.createdAtMs ? `${grant.grantId}:${grant.createdAtMs}` : grant.grantId;
+    claimedKeysRef.current.add(claimKey);
+    soundFx.playVictory();
+    const card = grant.cardId ? CARD_BY_ID[grant.cardId] : undefined;
+    const cardQty = card ? Math.max(1, grant.cardQty || 1) : 0;
+
+    setSave((prev) => {
+      const nextCollection = { ...prev.collection };
+      if (card) {
+        nextCollection[card.id] = (nextCollection[card.id] ?? 0) + cardQty;
+      }
+      return {
+        ...prev,
+        gold: prev.gold + Math.max(0, Math.round(grant.gold || 0)),
+        shards: prev.shards + Math.max(0, Math.round(grant.shards || 0)),
+        collection: nextCollection,
+        claimedGrants: [...new Set([...prev.claimedGrants, claimKey])],
+        mailbox: prev.mailbox.filter((m) => {
+          const mk = m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId;
+          return mk !== claimKey;
+        }),
+      };
+    });
+
+    const parts: string[] = [];
+    if (grant.gold > 0) parts.push(`+${grant.gold} Gold`);
+    if (grant.shards > 0) parts.push(`+${grant.shards} Shards`);
+    if (card) parts.push(`+${cardQty}× ${card.name}`);
+    setToastNotice(`Claimed ${parts.join(', ')}!`);
+  };
+
+  const handleClaimMailAll = () => {
+    if (save.mailbox.length === 0) return;
+    soundFx.playVictory();
+    let totalGold = 0;
+    let totalShards = 0;
+    let totalCards = 0;
+    const addedKeys: string[] = [];
+
+    for (const grant of save.mailbox) {
+      const claimKey = grant.createdAtMs ? `${grant.grantId}:${grant.createdAtMs}` : grant.grantId;
+      claimedKeysRef.current.add(claimKey);
+      addedKeys.push(claimKey);
+      totalGold += Math.max(0, Math.round(grant.gold || 0));
+      totalShards += Math.max(0, Math.round(grant.shards || 0));
+      if (grant.cardId && CARD_BY_ID[grant.cardId]) {
+        totalCards += Math.max(1, grant.cardQty || 1);
+      }
+    }
+
+    setSave((prev) => {
+      const nextCollection = { ...prev.collection };
+      for (const grant of prev.mailbox) {
+        if (grant.cardId && CARD_BY_ID[grant.cardId]) {
+          const qty = Math.max(1, grant.cardQty || 1);
+          nextCollection[grant.cardId] = (nextCollection[grant.cardId] ?? 0) + qty;
+        }
+      }
+      return {
+        ...prev,
+        gold: prev.gold + totalGold,
+        shards: prev.shards + totalShards,
+        collection: nextCollection,
+        claimedGrants: [...new Set([...prev.claimedGrants, ...addedKeys])],
+        mailbox: [],
+      };
+    });
+
+    const parts: string[] = [];
+    if (totalGold > 0) parts.push(`+${totalGold} Gold`);
+    if (totalShards > 0) parts.push(`+${totalShards} Shards`);
+    if (totalCards > 0) parts.push(`+${totalCards} card${totalCards === 1 ? '' : 's'}`);
+    setToastNotice(`Claimed all mail: ${parts.join(', ')}!`);
+  };
 
   // Keyboard shortcut Ctrl+Shift+M to open Hidden Admin Console
   useEffect(() => {
@@ -185,6 +328,7 @@ export default function App() {
     try {
       const qs = new URLSearchParams({
         name: save.playerName,
+        uid: save.playerUid,
         discordId: discordEnv.discordUserId || '',
       });
       const res = await fetch(`/api/live-state?${qs.toString()}`);
@@ -205,63 +349,118 @@ export default function App() {
     }
 
     try {
-      const fsBan = await checkPlayerBanInFirestore(save.playerName, discordEnv.discordUserId);
+      const fsBan = await checkPlayerBanInFirestore(
+        save.playerName,
+        discordEnv.discordUserId,
+        save.playerUid
+      );
       setActiveBan(fsBan && isBanCurrentlyActive(fsBan) ? fsBan : null);
       const fsGrants = await checkPlayerGrantsInFirestore(
         save.playerName,
-        discordEnv.discordUserId
+        discordEnv.discordUserId,
+        save.playerUid
       );
       claimGrantsIfNew(fsGrants);
     } catch {
       // Firestore check may be skipped if offline
     }
-  }, [save.playerName, discordEnv.discordUserId, claimGrantsIfNew]);
+  }, [save.playerName, save.playerUid, discordEnv.discordUserId, claimGrantsIfNew]);
 
   useEffect(() => {
     void checkPlayerModerationStatus();
   }, [checkPlayerModerationStatus]);
 
-  // Global Lightweight WebSocket Listener for Real-Time Broadcasts, Kicks, Bans, Grants
+  // Real-time Firestore grant listener for instant delivery even if WS blips
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-    globalWsRef.current = ws;
+    return subscribePlayerGrants(
+      save.playerName,
+      discordEnv.discordUserId,
+      save.playerUid,
+      (grant) => {
+        claimGrantsIfNew([grant]);
+      }
+    );
+  }, [save.playerName, save.playerUid, discordEnv.discordUserId, claimGrantsIfNew]);
 
-    ws.onopen = () => {
-      ws.send(
-        JSON.stringify({
-          type: 'session:identify',
-          payload: { name: save.playerName, discordUserId: discordEnv.discordUserId },
-        })
-      );
+  // Global WebSocket Listener with Auto-Reconnect for Real-Time Broadcasts, Kicks, Bans, Grants
+  useEffect(() => {
+    let disposed = false;
+    let reconnectTimer: number | null = null;
+    let attempt = 0;
+
+    const connect = () => {
+      if (disposed) return;
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      globalWsRef.current = ws;
+
+      ws.onopen = () => {
+        attempt = 0;
+        const id = playerIdentityRef.current;
+        ws.send(
+          JSON.stringify({
+            type: 'session:identify',
+            payload: {
+              name: id.name,
+              playerUid: id.playerUid,
+              discordUserId: id.discordUserId,
+            },
+          })
+        );
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.type === 'session:init' || msg.type === 'admin:live_update') {
+            if (msg.payload?.gameConfig) setGameConfig(msg.payload.gameConfig);
+            if (msg.payload?.cardOverrides) setCardOverrides(msg.payload.cardOverrides);
+            if (msg.payload?.packOverrides) setPackOverrides(msg.payload.packOverrides);
+          } else if (msg.type === 'admin:ban') {
+            if (msg.payload && isBanCurrentlyActive(msg.payload)) {
+              setActiveBan(msg.payload as BanRecord);
+            }
+          } else if (msg.type === 'admin:kicked') {
+            setToastNotice(msg.payload?.reason || 'Removed from live match by Moderator.');
+          } else if (msg.type === 'admin:grant' && msg.payload) {
+            claimGrantsIfNew([msg.payload as PlayerGrantRecord]);
+          }
+        } catch {
+          // Ignore malformed packets
+        }
+      };
+
+      ws.onclose = () => {
+        if (globalWsRef.current === ws) globalWsRef.current = null;
+        if (disposed) return;
+        const delay = Math.min(15000, 1000 * Math.pow(2, attempt));
+        attempt = Math.min(attempt + 1, 5);
+        reconnectTimer = window.setTimeout(connect, delay);
+      };
     };
 
-    ws.onmessage = (evt) => {
-      try {
-        const msg = JSON.parse(evt.data);
-        if (msg.type === 'session:init' || msg.type === 'admin:live_update') {
-          if (msg.payload?.gameConfig) setGameConfig(msg.payload.gameConfig);
-          if (msg.payload?.cardOverrides) setCardOverrides(msg.payload.cardOverrides);
-          if (msg.payload?.packOverrides) setPackOverrides(msg.payload.packOverrides);
-        } else if (msg.type === 'admin:ban') {
-          if (msg.payload && isBanCurrentlyActive(msg.payload)) {
-            setActiveBan(msg.payload as BanRecord);
-          }
-        } else if (msg.type === 'admin:kicked') {
-          setToastNotice(msg.payload?.reason || 'Removed from live match by Moderator.');
-        } else if (msg.type === 'admin:grant' && msg.payload) {
-          claimGrantsIfNew([msg.payload as PlayerGrantRecord]);
+    connect();
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        if (!globalWsRef.current || globalWsRef.current.readyState === WebSocket.CLOSED) {
+          if (reconnectTimer) window.clearTimeout(reconnectTimer);
+          attempt = 0;
+          connect();
         }
-      } catch {
-        // Ignore malformed packets
+        void checkPlayerModerationStatus();
       }
     };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
-      ws.close();
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      globalWsRef.current?.close();
       globalWsRef.current = null;
     };
-  }, [claimGrantsIfNew]);
+  }, [claimGrantsIfNew, checkPlayerModerationStatus]);
 
   // Re-identify when player renames or Discord ID loads
   useEffect(() => {
@@ -270,11 +469,15 @@ export default function App() {
       ws.send(
         JSON.stringify({
           type: 'session:identify',
-          payload: { name: save.playerName, discordUserId: discordEnv.discordUserId },
+          payload: {
+            name: save.playerName,
+            playerUid: save.playerUid,
+            discordUserId: discordEnv.discordUserId,
+          },
         })
       );
     }
-  }, [save.playerName, discordEnv.discordUserId]);
+  }, [save.playerName, save.playerUid, discordEnv.discordUserId]);
 
   const handlePackOpened = (
     cards: GameCard[],
@@ -409,6 +612,58 @@ export default function App() {
     }));
   };
 
+  const handleWelcomeComplete = (chosenName: string) => {
+    setSave((prev) => ({
+      ...prev,
+      playerName: chosenName,
+      hasCompletedWelcome: true,
+      hasCompletedTutorial: false,
+    }));
+    setActiveTab('home');
+    setTutorialStep(0);
+    setTutorialReplay(false);
+    setTutorialOpen(true);
+  };
+
+  const handleReplayTutorial = () => {
+    setActiveTab('home');
+    setTutorialStep(0);
+    setTutorialReplay(true);
+    setTutorialOpen(true);
+  };
+
+  const handleTutorialStepChange = (nextIndex: number, targetTab: TutorialTab) => {
+    setTutorialStep(nextIndex);
+    setActiveTab(targetTab);
+  };
+
+  const handleTutorialSkip = () => {
+    setTutorialOpen(false);
+    setSave((prev) =>
+      prev.hasCompletedTutorial ? prev : { ...prev, hasCompletedTutorial: true }
+    );
+  };
+
+  const handleTutorialComplete = () => {
+    const shouldAwardBonus = !tutorialReplay && !save.hasCompletedTutorial;
+    setTutorialOpen(false);
+    setActiveTab('home');
+    if (shouldAwardBonus) {
+      setSave((prev) =>
+        prev.hasCompletedTutorial
+          ? prev
+          : {
+              ...prev,
+              hasCompletedTutorial: true,
+              gold: prev.gold + 100,
+              shards: prev.shards + 25,
+              xp: prev.xp + 30,
+            }
+      );
+      setToastNotice('Tutorial Complete! Claimed +100 Gold, +25 Shards & +30 XP.');
+    }
+  };
+
   const startTitleLongPress = () => {
     if (titlePressTimerRef.current) window.clearTimeout(titlePressTimerRef.current);
     titlePressTimerRef.current = window.setTimeout(() => {
@@ -431,6 +686,44 @@ export default function App() {
 
   const isBanned = isBanCurrentlyActive(activeBan);
   const isMaintenanceBlocked = gameConfig.maintenanceMode && !adminToken;
+
+  if (!save.hasCompletedWelcome && !isBanned && !isMaintenanceBlocked) {
+    return (
+      <>
+        <WelcomeScreen
+          initialName={save.playerName}
+          playerUid={save.playerUid}
+          onComplete={handleWelcomeComplete}
+        />
+        <ConsoleErrorBoundary>
+          <AdminConsoleModal
+            open={adminOpen}
+            onClose={() => setAdminOpen(false)}
+            discordUserId={discordEnv.discordUserId}
+            firebaseUser={firebaseUser}
+            adminToken={adminToken}
+            adminActor={adminActor}
+            onAuthenticated={(token, actor) => {
+              setAdminToken(token);
+              setAdminActor(actor);
+            }}
+            onSignOutServer={() => {
+              setAdminToken(null);
+              setAdminActor(null);
+            }}
+            gameConfig={gameConfig}
+            cardOverrides={cardOverrides}
+            packOverrides={packOverrides}
+            onApplyLocalModeration={(next) => {
+              if (next.gameConfig) setGameConfig(next.gameConfig);
+              if (next.cardOverrides) setCardOverrides(next.cardOverrides);
+              if (next.packOverrides) setPackOverrides(next.packOverrides);
+            }}
+          />
+        </ConsoleErrorBoundary>
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0E131D] text-slate-100 flex flex-col">
@@ -500,6 +793,21 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setMailboxOpen(true)}
+              aria-label={`Open Mailbox${save.mailbox.length > 0 ? ` (${save.mailbox.length} unclaimed)` : ''}`}
+              className="relative min-h-[38px] min-w-[38px] px-2 rounded-xl bg-[#151C2A] border border-white/10 text-slate-300 hover:text-amber-300 hover:border-amber-400/40 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              title="Mailbox"
+            >
+              <Mail className="w-4 h-4" aria-hidden="true" />
+              {save.mailbox.length > 0 && (
+                <span className="font-mono tabular-nums text-[11px] font-bold text-amber-300">
+                  {save.mailbox.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleToggleSound}
               aria-label={save.soundOn ? 'Mute sound effects' : 'Enable sound effects'}
               className="min-h-[38px] min-w-[38px] rounded-xl bg-[#151C2A] border border-white/10 text-slate-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
@@ -564,7 +872,21 @@ export default function App() {
       {toastNotice && (
         <div className="fixed top-16 right-4 z-40 max-w-sm rounded-2xl bg-[#151D2E] border border-amber-400/50 px-4 py-3 shadow-2xl flex items-start gap-2.5 text-xs text-amber-100">
           <Gift className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
-          <p className="flex-1">{toastNotice}</p>
+          <div className="flex-1 space-y-1.5">
+            <p>{toastNotice}</p>
+            {toastNotice.includes('Mailbox') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setToastNotice(null);
+                  setMailboxOpen(true);
+                }}
+                className="text-amber-300 hover:text-amber-200 font-bold underline underline-offset-2 cursor-pointer"
+              >
+                Open Mailbox
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setToastNotice(null)}
@@ -614,12 +936,17 @@ export default function App() {
         ) : (
           <div className="flex-1">
             {activeTab === 'home' && (
-              <HomeHub save={save} onNavigate={(tab) => setActiveTab(tab)} />
+              <HomeHub
+                save={save}
+                onNavigate={(tab) => setActiveTab(tab)}
+                onStartTutorial={handleReplayTutorial}
+              />
             )}
 
             {activeTab === 'battle' && (
               <BattleArena
                 playerName={save.playerName}
+                playerUid={save.playerUid}
                 deck={activeDeck}
                 cardLevels={save.cardLevels}
                 cardOverrides={cardOverrides}
@@ -682,7 +1009,7 @@ export default function App() {
 
         {/* Discreet Footer with Hidden Moderation Lock Entry */}
         <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-2 border-t border-white/5 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Crownfall · 20 Elements · 217 Cards</span>
+          <span>Crownfall · 20 Elements · {CARD_CATALOG.length} Cards</span>
           <button
             type="button"
             onClick={() => setAdminOpen(true)}
@@ -761,6 +1088,25 @@ export default function App() {
         open={guideOpen}
         inDiscord={discordEnv.inDiscord}
         onClose={() => setGuideOpen(false)}
+      />
+
+      <MailboxModal
+        open={mailboxOpen}
+        onClose={() => setMailboxOpen(false)}
+        mailbox={save.mailbox}
+        onClaimOne={handleClaimMailOne}
+        onClaimAll={handleClaimMailAll}
+      />
+
+      <TutorialOverlay
+        open={tutorialOpen && !isBanned && !isMaintenanceBlocked && !adminOpen}
+        playerName={save.playerName}
+        playerUid={save.playerUid}
+        stepIndex={tutorialStep}
+        isReplay={tutorialReplay}
+        onStepChange={handleTutorialStepChange}
+        onSkip={handleTutorialSkip}
+        onComplete={handleTutorialComplete}
       />
 
       <ConsoleErrorBoundary>
