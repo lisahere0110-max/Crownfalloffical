@@ -28,6 +28,7 @@ import {
   type PackOverride,
   type PlayerGrantRecord,
 } from './src/shared/moderation.ts';
+import { getChristmasWishMail } from './src/shared/seasonal.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
@@ -390,6 +391,10 @@ function findMatchingGrants(
     if (grant.active && keys.has(grant.targetKey)) {
       out.push(grant);
     }
+  }
+  const wish = getChristmasWishMail();
+  if (wish && !out.some((g) => g.grantId === wish.grantId)) {
+    out.push(wish);
   }
   return out;
 }
@@ -1283,6 +1288,61 @@ async function startServer() {
     res.json({ ok: true, grantDeliveredCount });
   });
 
+  const SECRET_REDEEM_CODES = [
+    {
+      codeId: 'love-crownfall',
+      sha256: '60168d5b4337a9d64b6df9cb6676f6108cc105336f213e073e14c50f604394e9',
+      gold: 1000,
+      shards: 1000,
+    },
+  ];
+  const redeemAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.post('/api/codes/redeem', (req, res) => {
+    const ip = req.ip || 'unknown';
+    const now = Date.now();
+    const bucket = redeemAttempts.get(ip);
+    if (!bucket || now > bucket.resetAt) {
+      redeemAttempts.set(ip, { count: 1, resetAt: now + 60_000 });
+    } else if (bucket.count >= 15) {
+      res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });
+      return;
+    } else {
+      bucket.count += 1;
+    }
+
+    const rawCode = typeof req.body?.code === 'string' ? req.body.code : '';
+    const normalized = rawCode.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!normalized || normalized.length > 64) {
+      res.status(400).json({ error: 'Please enter a valid secret code.' });
+      return;
+    }
+
+    const incomingHash = Buffer.from(
+      crypto.createHash('sha256').update(normalized).digest('hex'),
+      'hex'
+    );
+    const matched = SECRET_REDEEM_CODES.find((entry) => {
+      const expectedHash = Buffer.from(entry.sha256, 'hex');
+      return (
+        incomingHash.length === expectedHash.length &&
+        crypto.timingSafeEqual(incomingHash, expectedHash)
+      );
+    });
+
+    if (!matched) {
+      res.status(400).json({ error: 'Invalid secret code. Check spelling and try again.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      codeId: matched.codeId,
+      gold: matched.gold,
+      shards: matched.shards,
+    });
+  });
+
   app.post('/api/discord-token', async (req, res) => {
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
     const clientId = process.env.VITE_DISCORD_CLIENT_ID;
@@ -1585,8 +1645,18 @@ async function startServer() {
     });
   });
 
+  let lastBroadcastWishGrantId: string | null = null;
+  const checkAndBroadcastSeasonalWish = () => {
+    const wish = getChristmasWishMail();
+    if (!wish || wish.grantId === lastBroadcastWishGrantId) return;
+    lastBroadcastWishGrantId = wish.grantId;
+    pushGrantToMatchingSessions(wish);
+  };
+  setInterval(checkAndBroadcastSeasonalWish, 5 * 60 * 1000).unref?.();
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Crownfall server listening on http://0.0.0.0:${PORT}`);
+    checkAndBroadcastSeasonalWish();
   });
 }
 

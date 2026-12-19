@@ -60,6 +60,8 @@ export interface PlayerGrantRecord {
   cardId?: string;
   cardQty?: number;
   note: string;
+  message?: string;
+  kind?: 'gift' | 'wish';
   active: boolean;
   issuedBy: string;
   createdAtMs?: number;

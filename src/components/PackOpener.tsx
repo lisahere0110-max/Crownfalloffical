@@ -26,7 +26,7 @@ import alphaArtUrl from '../assets/images/alpha_sleek_crimson_1797672611550.jpg'
 import ramboArtUrl from '../assets/images/rambo_sleek_amber_1797672611982.jpg';
 import zyonArtUrl from '../assets/images/zyon_dark_anime_1797672285690.jpg';
 import abiiArtUrl from '../assets/images/abii_dark_anime_1797672286509.jpg';
-import macArtUrl from '../assets/images/mac_cute_anime_1797677421947.jpg';
+import macArtUrl from '../assets/images/mac_cool_boy_1797678613383.jpg';
 import kenArtUrl from '../assets/images/ken_cute_anime_1797677424497.jpg';
 
 const SPECIAL_PORTRAIT_URLS: Record<string, string> = {
@@ -330,8 +330,8 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                   }}
                   className={`rounded-2xl p-3.5 text-left border transition-all flex items-center gap-3 cursor-pointer ${
                     active
-                      ? 'bg-[#1A2438] border-amber-400 ring-1 ring-amber-400'
-                      : 'bg-[#151C2A] border-white/10 hover:border-white/25'
+                      ? 'bg-[var(--cf-surface-alt)] border-amber-400 ring-1 ring-amber-400'
+                      : 'bg-[var(--cf-surface)] border-[var(--cf-border)] hover:border-white/25'
                   } ${eff.disabled ? 'opacity-50' : ''}`}
                 >
                   <div className="w-14 h-20 rounded-xl overflow-hidden border border-amber-300/40 shrink-0 bg-[#0B1120]">
@@ -369,7 +369,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
           </div>
 
           {/* Selected Pack Ripper Showcase */}
-          <div className="rounded-2xl bg-[#151C2A] border border-white/10 p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 flex justify-center">
               <button
                 type="button"
@@ -472,7 +472,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                 <button
                   type="button"
                   onClick={onGoToBattle}
-                  className="min-h-[48px] px-4 rounded-xl bg-[#1D2638] border border-white/10 text-slate-200 text-xs font-semibold hover:text-white cursor-pointer"
+                  className="min-h-[48px] px-4 rounded-xl bg-[var(--cf-surface-alt)] border border-[var(--cf-border)] text-slate-200 text-xs font-semibold hover:text-white cursor-pointer"
                 >
                   Battle for Gold
                 </button>
@@ -522,7 +522,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                 <button
                   type="button"
                   onClick={handleRevealAll}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D2638] border border-white/15 text-slate-100 text-xs font-semibold hover:bg-[#28344B] inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--cf-surface-alt)] border border-[var(--cf-border-strong)] text-slate-100 text-xs font-semibold hover:bg-[var(--cf-surface-hover)] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Eye className="w-4 h-4" aria-hidden="true" />
                   <span>Reveal {openedSpecialPack ? 'Card' : 'All'}</span>
@@ -543,7 +543,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                   type="button"
                   onClick={handleOpenPack}
                   disabled={effectiveSelected.disabled || gold < effectiveSelected.cost}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <PackageOpen className="w-4 h-4" aria-hidden="true" />
                   <span>Open Another ({effectiveSelected.cost}G)</span>
@@ -555,7 +555,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                   setPulledCards(null);
                   setOpenedSpecialPack(false);
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#151C2A] border border-white/10 text-slate-300 text-xs font-semibold hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 text-xs font-semibold hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Layers className="w-4 h-4" aria-hidden="true" />
                 <span>Done</span>

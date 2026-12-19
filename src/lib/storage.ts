@@ -27,6 +27,7 @@ export interface PlayerSave {
   evolutions: number;
   weaknessHits: number;
   claimedQuests: string[];
+  redeemedCodes: string[];
   claimedGrants: string[];
   mailbox: PlayerGrantRecord[];
   defeatedBosses: string[];
@@ -54,6 +55,7 @@ export function loadPlayerSave(): PlayerSave {
     evolutions: 0,
     weaknessHits: 0,
     claimedQuests: [],
+    redeemedCodes: [],
     claimedGrants: [],
     mailbox: [],
     defeatedBosses: [],
@@ -158,6 +160,9 @@ export function loadPlayerSave(): PlayerSave {
           ? Math.floor(parsed.weaknessHits)
           : 0,
       claimedQuests: Array.isArray(parsed.claimedQuests) ? parsed.claimedQuests : [],
+      redeemedCodes: Array.isArray(parsed.redeemedCodes)
+        ? parsed.redeemedCodes.filter((c): c is string => typeof c === 'string')
+        : [],
       claimedGrants: Array.isArray(parsed.claimedGrants) ? parsed.claimedGrants : [],
       mailbox,
       defeatedBosses: Array.isArray(parsed.defeatedBosses) ? parsed.defeatedBosses : [],

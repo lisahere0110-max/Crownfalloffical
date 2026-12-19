@@ -47,26 +47,27 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
   const featuredLegends = [
     {
       id: 'quincy-sovereign',
-      badge: '#1 POWER',
-      powerTitle: '#1 Most Powerful',
+      badge: 'TWIN SOVEREIGN',
+      powerTitle: 'Crownfall Lead (#1)',
       eyebrow: 'Crownfall Legends · Boyfriend & Girlfriend',
       summaryLabel: 'Twin Heart Bond',
       summary:
-        "Quincy is Sara's Boyfriend (#1 most powerful card in Crownfall) and Sara is Quincy's Girlfriend (#2 most powerful card in Crownfall).",
+        "Quincy is Sara's Boyfriend and leads the Crownfall Legends alongside Sara with the highest overall power.",
       borderClass: 'border-pink-400/25',
       eyebrowClass: 'text-pink-300',
       statClass: 'text-amber-300',
       dotClass: 'bg-amber-400',
       isCouple: true,
+      isCute: true,
     },
     {
       id: 'sara-lumina',
-      badge: '#2 POWER',
-      powerTitle: '#2 Most Powerful',
+      badge: 'STARLIGHT QUEEN',
+      powerTitle: 'Crownfall Co-Lead (#2)',
       eyebrow: 'Crownfall Legends · Boyfriend & Girlfriend',
       summaryLabel: 'Twin Heart Bond',
       summary:
-        "Sara is Quincy's Girlfriend (#2 most powerful card in Crownfall) and Quincy is Sara's Boyfriend (#1 most powerful card in Crownfall).",
+        "Sara is Quincy's Girlfriend and shines beside him as the radiant co-lead of the Crownfall Legends.",
       borderClass: 'border-pink-400/25',
       eyebrowClass: 'text-pink-300',
       statClass: 'text-amber-300',
@@ -76,12 +77,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
     },
     {
       id: 'mac-celestia',
-      badge: '#3 POWER',
-      powerTitle: '#3 Most Powerful',
-      eyebrow: 'Cute Special · Twilight Starlight',
-      summaryLabel: 'Starlight Dreamer',
+      badge: 'TOP SHIELD',
+      powerTitle: 'Best Shield & Guard',
+      eyebrow: 'Special Legend · Team Defense Specialist',
+      summaryLabel: 'Top Specialty',
       summary:
-        'Mac brightens every arena with cozy golden starlight sparkles, gentle courage, and unstoppable #3 power.',
+        'Mac holds the strongest Shield & Guard specialty among the six legends, protecting allies under twilight starlight.',
       borderClass: 'border-sky-300/35',
       eyebrowClass: 'text-sky-300',
       statClass: 'text-amber-200',
@@ -91,12 +92,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
     },
     {
       id: 'alpha-eclipse',
-      badge: '#4 POWER',
-      powerTitle: '#4 Most Powerful',
-      eyebrow: 'Dark Sovereign · Crimson Blade',
-      summaryLabel: 'Crimson Sovereign',
+      badge: 'TOP BURST',
+      powerTitle: 'Highest Finisher DMG',
+      eyebrow: 'Special Legend · Crimson Burst Specialist',
+      summaryLabel: 'Top Specialty',
       summary:
-        'Alpha stands above the gothic spires beneath a crimson crescent moon, wielding a dark katana with razor-sharp focus.',
+        'Alpha hits harder than any other legend of the six with his 245 DMG crimson katana finisher beneath the crescent moon.',
       borderClass: 'border-rose-500/35',
       eyebrowClass: 'text-rose-300',
       statClass: 'text-rose-300',
@@ -106,12 +107,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
     },
     {
       id: 'rambo-obsidian',
-      badge: '#5 POWER',
-      powerTitle: '#5 Most Powerful',
-      eyebrow: 'Dark Brawler · Amber Lightning',
-      summaryLabel: 'Golden Spark Vanguard',
+      badge: 'TOP TANK',
+      powerTitle: 'Highest HP Wall',
+      eyebrow: 'Special Legend · Frontline Tank Specialist',
+      summaryLabel: 'Top Specialty',
       summary:
-        'Rambo thrives in the storm with golden-amber lightning blazing across his dark jacket and fearless frontline strikes.',
+        'Rambo boasts the highest HP (365) of the six legends, absorbing massive storm damage while smashing back.',
       borderClass: 'border-orange-500/35',
       eyebrowClass: 'text-orange-300',
       statClass: 'text-orange-300',
@@ -121,12 +122,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
     },
     {
       id: 'zyon-stormblade',
-      badge: '#6 POWER',
-      powerTitle: '#6 Most Powerful',
-      eyebrow: 'Dark Assassin · Void Storm',
-      summaryLabel: 'Stormblade Phantom',
+      badge: 'TOP OPENER',
+      powerTitle: 'Fastest Move 1 Strike',
+      eyebrow: 'Special Legend · Swift Combo Specialist',
+      summaryLabel: 'Top Specialty',
       summary:
-        'Zyon vanishes into electric rain and strikes with twin purple void blades faster than the eye can follow.',
+        'Zyon delivers the fastest heavy opening hit (145 DMG Move 1) among the six legends with twin purple void blades.',
       borderClass: 'border-violet-500/35',
       eyebrowClass: 'text-violet-300',
       statClass: 'text-violet-300',
@@ -136,12 +137,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
     },
     {
       id: 'abii-phantom',
-      badge: '#7 POWER',
-      powerTitle: '#7 Most Powerful',
-      eyebrow: 'Dark Mystic · Emerald Mist',
-      summaryLabel: 'Emerald Wisp Keeper',
+      badge: 'TOP SUSTAIN',
+      powerTitle: 'Best Drain & Control',
+      eyebrow: 'Special Legend · Emerald Sustain Specialist',
+      summaryLabel: 'Top Specialty',
       summary:
-        'Abii drifts through moonlit ruins guarded by floating obsidian shards and emerald phantom wisps.',
+        'Abii excels at staying alive and wearing rivals down with emerald phantom wisps and balanced dark-mystic power.',
       borderClass: 'border-emerald-500/35',
       eyebrowClass: 'text-emerald-300',
       statClass: 'text-emerald-300',
@@ -151,12 +152,12 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
     },
     {
       id: 'ken-cloudpuff',
-      badge: '#8 POWER',
-      powerTitle: '#8 Most Powerful',
-      eyebrow: 'Cute Special · Hilltop Breeze',
-      summaryLabel: 'Skyward Petal Keeper',
+      badge: 'TOP SPEED',
+      powerTitle: '0 Retreat Cost',
+      eyebrow: 'Special Legend · Wind Mobility Specialist',
+      summaryLabel: 'Top Specialty',
       summary:
-        'Ken rides gentle pastel winds with drifting white blossoms and cheerful aqua-mint energy.',
+        'Ken is the only Special Legend who retreats for 0 Energy, letting your team swap lanes effortlessly on glowing wind.',
       borderClass: 'border-cyan-300/35',
       eyebrowClass: 'text-cyan-300',
       statClass: 'text-cyan-200',
@@ -276,7 +277,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
               <button
                 type="button"
                 onClick={handleCopyUid}
-                className="min-h-[34px] px-3 rounded-xl bg-[#151C2A] border border-white/15 hover:border-amber-400/50 text-xs font-mono text-amber-200 inline-flex items-center gap-2 cursor-pointer transition-colors"
+                className="min-h-[34px] px-3 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border-strong)] hover:border-amber-400/50 text-xs font-mono text-amber-200 inline-flex items-center gap-2 cursor-pointer transition-colors"
                 title="Copy your permanent Player UID for gifts"
               >
                 <span className="text-slate-400">UID:</span>
@@ -298,7 +299,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
             <button
               type="button"
               onClick={() => onNavigate('battle')}
-              className="min-h-[54px] px-5 rounded-2xl bg-amber-500 text-slate-950 font-bold text-sm hover:bg-amber-400 active:scale-[0.98] transition-all flex items-center justify-between cursor-pointer shadow-lg shadow-amber-500/15"
+              className="min-h-[54px] px-5 rounded-2xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] font-bold text-sm hover:bg-[var(--cf-primary-hover)] active:scale-[0.98] transition-all flex items-center justify-between cursor-pointer shadow-lg"
             >
               <span className="inline-flex items-center gap-2.5">
                 <Swords className="w-5 h-5" aria-hidden="true" />
@@ -310,7 +311,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
             <button
               type="button"
               onClick={() => onNavigate('packs')}
-              className="min-h-[54px] px-5 rounded-2xl bg-[#161F30] border border-amber-400/40 text-amber-200 font-bold text-sm hover:bg-[#1E2940] active:scale-[0.98] transition-all flex items-center justify-between cursor-pointer"
+              className="min-h-[54px] px-5 rounded-2xl bg-[var(--cf-surface)] border border-amber-400/40 text-amber-200 font-bold text-sm hover:bg-[var(--cf-surface-alt)] active:scale-[0.98] transition-all flex items-center justify-between cursor-pointer"
             >
               <span className="inline-flex items-center gap-2.5">
                 <PackageOpen className="w-5 h-5 text-amber-400" aria-hidden="true" />
@@ -327,7 +328,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
             <button
               type="button"
               onClick={() => onNavigate('binder')}
-              className="min-h-[48px] rounded-xl bg-[#151C2A] border border-white/10 px-3 py-2.5 text-left hover:border-white/25 transition-colors cursor-pointer"
+              className="min-h-[48px] rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] px-3 py-2.5 text-left hover:border-white/25 transition-colors cursor-pointer"
             >
               <span className="text-[11px] text-slate-400 flex items-center gap-1">
                 <Layers className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
@@ -341,7 +342,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
             <button
               type="button"
               onClick={() => onNavigate('quests')}
-              className="min-h-[48px] rounded-xl bg-[#151C2A] border border-white/10 px-3 py-2.5 text-left hover:border-white/25 transition-colors cursor-pointer"
+              className="min-h-[48px] rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] px-3 py-2.5 text-left hover:border-white/25 transition-colors cursor-pointer"
             >
               <span className="text-[11px] text-slate-400 flex items-center gap-1">
                 <Award className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
@@ -355,7 +356,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
             <button
               type="button"
               onClick={() => setRulesOpen(true)}
-              className="min-h-[48px] rounded-xl bg-[#151C2A] border border-white/10 px-3 py-2.5 text-left hover:border-amber-400/40 transition-colors cursor-pointer"
+              className="min-h-[48px] rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] px-3 py-2.5 text-left hover:border-amber-400/40 transition-colors cursor-pointer"
             >
               <span className="text-[11px] text-slate-400 flex items-center gap-1">
                 <BookOpen className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
@@ -381,7 +382,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
         return (
           <section
             aria-label="Featured Crownfall Legends"
-            className={`rounded-2xl bg-[#151C2A] border ${activeMeta.borderClass} p-5 sm:p-6 space-y-5 transition-colors duration-300`}
+            className={`rounded-2xl bg-[var(--cf-surface)] border ${activeMeta.borderClass} p-5 sm:p-6 space-y-5 transition-colors duration-300`}
           >
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
               <div>
@@ -489,14 +490,14 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
                   <button
                     type="button"
                     onClick={() => onNavigate('binder')}
-                    className="min-h-[42px] px-5 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[42px] px-5 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] transition-colors cursor-pointer whitespace-nowrap"
                   >
                     View in Binder
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigate('packs')}
-                    className="min-h-[42px] px-5 rounded-xl bg-[#0E131D] border border-white/15 text-xs font-semibold text-slate-200 hover:border-amber-400/40 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[42px] px-5 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-xs font-semibold text-slate-200 hover:border-amber-400/40 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     Open Packs
                   </button>
@@ -508,8 +509,8 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
       })()}
 
       {/* Interactive 20-Element Matrix + 3-Step Format */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 border-t border-white/10">
-        <div className="lg:col-span-6 rounded-2xl bg-[#151C2A] border border-white/10 p-5 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 border-t border-[var(--cf-border)]">
+        <div className="lg:col-span-6 rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 space-y-4">
           <h2
             style={{ fontFamily: 'var(--font-display)' }}
             className="text-lg font-bold text-white"
@@ -550,7 +551,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
         </div>
 
         {/* Interactive 20-Element Matrix Explorer */}
-        <div className="lg:col-span-6 rounded-2xl bg-[#151C2A] border border-white/10 p-5 space-y-3">
+        <div className="lg:col-span-6 rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2
               style={{ fontFamily: 'var(--font-display)' }}
@@ -572,8 +573,8 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
                   title={el}
                   className={`min-h-[38px] rounded-xl border flex flex-col items-center justify-center gap-0.5 p-1 transition-all cursor-pointer ${
                     active
-                      ? 'bg-[#202C45] border-amber-400 ring-1 ring-amber-400'
-                      : 'bg-[#0F1522] border-white/10 hover:border-white/25'
+                      ? 'bg-[var(--cf-surface-alt)] border-amber-400 ring-1 ring-amber-400'
+                      : 'bg-[var(--cf-surface-deep)] border-[var(--cf-border)] hover:border-white/25'
                   }`}
                 >
                   <EnergyBadge type={el} size="xs" />
@@ -585,7 +586,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
             })}
           </div>
 
-          <div className="rounded-xl bg-[#0E131E] border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2">
               <EnergyBadge type={selectedEl} size="md" />
               <div>
@@ -639,7 +640,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
           onClick={() => setRulesOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-[#151C2A] border border-white/15 p-5 sm:p-6 space-y-4"
+            className="w-full max-w-lg rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border-strong)] p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -653,7 +654,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
                 type="button"
                 onClick={() => setRulesOpen(false)}
                 aria-label="Close rules"
-                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#1D2638] text-white inline-flex items-center justify-center cursor-pointer"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--cf-surface-alt)] text-white inline-flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -677,14 +678,14 @@ export const HomeHub: React.FC<HomeHubProps> = ({ save, onNavigate, onStartTutor
             </div>
 
             {onStartTutorial && (
-              <div className="pt-3 border-t border-white/10">
+              <div className="pt-3 border-t border-[var(--cf-border)]">
                 <button
                   type="button"
                   onClick={() => {
                     setRulesOpen(false);
                     onStartTutorial();
                   }}
-                  className="min-h-[44px] w-full px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition-colors cursor-pointer"
+                  className="min-h-[44px] w-full px-4 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] transition-colors cursor-pointer"
                 >
                   Replay Interactive Tutorial
                 </button>

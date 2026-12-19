@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Coins, Gem, ShieldCheck, Copy, Check } from 'lucide-react';
+import { Award, CheckCircle2, Coins, Gem, ShieldCheck, Copy, Check, KeyRound } from 'lucide-react';
 import {
   BOT_CHALLENGERS,
   QUEST_LIST,
@@ -11,16 +11,23 @@ import { soundFx } from '../lib/audio';
 interface QuestsHubProps {
   save: PlayerSave;
   onClaimQuest: (questId: string, gold: number, shards: number) => void;
+  onRedeemCode: (codeId: string, gold: number, shards: number) => boolean;
   onRenamePlayer: (nextName: string) => void;
 }
 
 export const QuestsHub: React.FC<QuestsHubProps> = ({
   save,
   onClaimQuest,
+  onRedeemCode,
   onRenamePlayer,
 }) => {
   const [nameInput, setNameInput] = useState(save.playerName);
   const [uidCopied, setUidCopied] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [codeFeedback, setCodeFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null
+  );
   const rank = getDuelistRank(save.xp);
   const xpPct = rank.level >= 5 ? 100 : Math.min(100, Math.round((save.xp / rank.nextXp) * 100));
 
@@ -30,10 +37,64 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
     setTimeout(() => setUidCopied(false), 1800);
   };
 
+  const handleRedeemSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = codeInput.trim();
+    if (!trimmed || redeeming) return;
+    setRedeeming(true);
+    setCodeFeedback(null);
+    try {
+      const res = await fetch('/api/codes/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCodeFeedback({
+          kind: 'err',
+          text: data.error || 'Invalid secret code. Try again.',
+        });
+        return;
+      }
+      const codeId = typeof data.codeId === 'string' ? data.codeId : '';
+      const gold = Math.max(0, Math.round(Number(data.gold) || 0));
+      const shards = Math.max(0, Math.round(Number(data.shards) || 0));
+      if (!codeId || save.redeemedCodes.includes(codeId)) {
+        setCodeFeedback({
+          kind: 'err',
+          text: 'You have already redeemed this secret code.',
+        });
+        return;
+      }
+      const applied = onRedeemCode(codeId, gold, shards);
+      if (!applied) {
+        setCodeFeedback({
+          kind: 'err',
+          text: 'You have already redeemed this secret code.',
+        });
+        return;
+      }
+      soundFx.playVictory();
+      setCodeInput('');
+      setCodeFeedback({
+        kind: 'ok',
+        text: `Success! +${gold} Gold and +${shards} Shards added to your account.`,
+      });
+    } catch {
+      setCodeFeedback({
+        kind: 'err',
+        text: 'Could not reach server to check code. Please try again.',
+      });
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Duelist Rank & Profile Card */}
-      <div className="rounded-2xl bg-[#151C2A] border border-white/10 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+      <div className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="lg:col-span-7 space-y-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-400">
             <Award className="w-4 h-4" aria-hidden="true" />
@@ -86,7 +147,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
 
         {/* Player UID + Rename Duelist */}
         <div className="lg:col-span-5 space-y-3">
-          <div className="rounded-xl bg-[#0E131D] border border-amber-400/25 p-4 space-y-2">
+          <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/25 p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-amber-300">Your Player UID</span>
               <span className="text-[10px] text-slate-400">Permanent ID</span>
@@ -118,7 +179,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
             </p>
           </div>
 
-          <div className="rounded-xl bg-[#0E131D] border border-white/10 p-4 space-y-2.5">
+          <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] p-4 space-y-2.5">
             <label
               htmlFor="duelist-name-input"
               className="block text-xs font-semibold text-slate-200"
@@ -132,7 +193,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                 value={nameInput}
                 maxLength={18}
                 onChange={(e) => setNameInput(e.target.value)}
-                className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#151C2A] border border-white/15 text-sm text-white focus:outline-none focus:border-amber-400"
+                className="flex-1 min-h-[42px] px-3 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border-strong)] text-sm text-white focus:outline-none focus:border-amber-400"
               />
               <button
                 type="button"
@@ -142,7 +203,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                     onRenamePlayer(nameInput.trim());
                   }
                 }}
-                className="min-h-[42px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
+                className="min-h-[42px] px-4 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] cursor-pointer"
               >
                 Save
               </button>
@@ -171,7 +232,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
             return (
               <div
                 key={q.id}
-                className="rounded-2xl bg-[#151C2A] border border-white/10 p-4 flex flex-col justify-between gap-4"
+                className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-4 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -212,7 +273,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                         soundFx.playVictory();
                         onClaimQuest(q.id, q.rewardGold, q.rewardShards);
                       }}
-                      className="min-h-[40px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      className="min-h-[40px] px-4 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                     >
                       {ready ? 'Claim Reward' : 'In Progress'}
                     </button>
@@ -222,6 +283,54 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
             );
           })}
         </div>
+      </div>
+
+      {/* Secret Code Redemption Box */}
+      <div className="rounded-2xl bg-[var(--cf-surface)] border border-amber-400/25 p-5 space-y-3">
+        <div className="space-y-1">
+          <h2
+            style={{ fontFamily: 'var(--font-display)' }}
+            className="text-lg font-bold text-white inline-flex items-center gap-2"
+          >
+            <KeyRound className="w-4 h-4 text-amber-400" aria-hidden="true" />
+            <span>Redeem Secret Code</span>
+          </h2>
+          <p className="text-xs text-slate-400">
+            Have a special Crownfall secret code? Enter it below to unlock bonus rewards (one time per player).
+          </p>
+        </div>
+
+        <form onSubmit={handleRedeemSubmit} className="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            aria-label="Secret Code"
+            value={codeInput}
+            maxLength={64}
+            onChange={(e) => {
+              setCodeInput(e.target.value);
+              if (codeFeedback) setCodeFeedback(null);
+            }}
+            placeholder="Enter secret code..."
+            className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+          />
+          <button
+            type="submit"
+            disabled={redeeming || !codeInput.trim()}
+            className="min-h-[44px] px-6 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
+          >
+            {redeeming ? 'Checking...' : 'Redeem Code'}
+          </button>
+        </form>
+
+        {codeFeedback && (
+          <p
+            className={`text-xs font-semibold ${
+              codeFeedback.kind === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+            }`}
+          >
+            {codeFeedback.text}
+          </p>
+        )}
       </div>
 
       {/* Arena Boss Trophies */}
@@ -242,7 +351,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                 className={`rounded-2xl border p-4 flex items-center gap-3 ${
                   cleared
                     ? 'bg-[#142322] border-emerald-400/40'
-                    : 'bg-[#151C2A] border-white/10 opacity-75'
+                    : 'bg-[var(--cf-surface)] border-[var(--cf-border)] opacity-75'
                 }`}
               >
                 <ShieldCheck

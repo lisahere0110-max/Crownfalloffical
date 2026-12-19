@@ -34,7 +34,7 @@ export const DiscordGuideModal: React.FC<DiscordGuideModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-[#151C2A] border border-white/15 p-5 sm:p-6 space-y-4"
+        className="w-full max-w-lg rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border-strong)] p-5 sm:p-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -61,14 +61,14 @@ export const DiscordGuideModal: React.FC<DiscordGuideModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close guide"
-            className="min-h-[40px] min-w-[40px] rounded-xl bg-[#1D2638] text-slate-200 inline-flex items-center justify-center cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--cf-surface-alt)] text-slate-200 inline-flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {originUrl && (
-          <div className="rounded-xl bg-[#0D131E] border border-white/10 px-3 py-2.5 flex items-center justify-between gap-2">
+          <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3 py-2.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
                 Current App Origin
@@ -78,7 +78,7 @@ export const DiscordGuideModal: React.FC<DiscordGuideModalProps> = ({
             <button
               type="button"
               onClick={handleCopyUrl}
-              className="min-h-[34px] px-2.5 rounded-lg bg-[#1A2438] border border-white/10 text-xs font-semibold text-white hover:bg-[#23304A] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              className="min-h-[34px] px-2.5 rounded-lg bg-[var(--cf-surface-alt)] border border-[var(--cf-border)] text-xs font-semibold text-white hover:bg-[var(--cf-surface-hover)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
               {copied ? (
                 <>

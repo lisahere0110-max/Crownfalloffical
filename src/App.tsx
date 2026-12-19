@@ -57,6 +57,8 @@ import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { TutorialOverlay, type TutorialTab } from './components/TutorialOverlay';
 import { MailboxModal } from './components/MailboxModal';
+import { ChristmasBackdrop, ChristmasStringLights } from './components/ChristmasDecor';
+import { getChristmasWishMail, isChristmasThemeActive } from './shared/seasonal';
 
 type AppTab = 'home' | 'battle' | 'packs' | 'binder' | 'quests';
 
@@ -112,6 +114,7 @@ export default function App() {
   const [dismissedBanner, setDismissedBanner] = useState('');
   const [toastNotice, setToastNotice] = useState<string | null>(null);
   const [mailboxOpen, setMailboxOpen] = useState(false);
+  const [christmasActive, setChristmasActive] = useState<boolean>(() => isChristmasThemeActive());
 
   // Onboarding Tutorial State
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(
@@ -155,7 +158,8 @@ export default function App() {
     const cardId = g.cardId && CARD_BY_ID[g.cardId] ? g.cardId : '';
     const cardQty = cardId ? Math.max(1, Math.min(10, Math.round(Number(g.cardQty) || 1))) : 0;
     const note = (g.note || '').trim().toLowerCase();
-    return `${g.grantId}|${goldVal}|${shardsVal}|${tokensVal}|${cardId}|${cardQty}|${note}`;
+    const kind = g.kind || 'gift';
+    return `${g.grantId}|${kind}|${goldVal}|${shardsVal}|${tokensVal}|${cardId}|${cardQty}|${note}`;
   };
 
   const recentGrantSigsRef = useRef<Map<string, number>>(new Map());
@@ -246,7 +250,16 @@ export default function App() {
         const validCardQty = validCardId
           ? Math.max(1, Math.min(10, Math.round(Number(g.cardQty) || 1)))
           : undefined;
-        if (goldVal === 0 && shardsVal === 0 && specialTokensVal === 0 && !validCardId) continue;
+        const isWish = g.kind === 'wish' && Boolean(g.message && g.message.trim());
+        if (
+          !isWish &&
+          goldVal === 0 &&
+          shardsVal === 0 &&
+          specialTokensVal === 0 &&
+          !validCardId
+        ) {
+          continue;
+        }
 
         const normalizedGrant: PlayerGrantRecord = {
           ...g,
@@ -255,6 +268,7 @@ export default function App() {
           specialTokens: specialTokensVal > 0 ? specialTokensVal : undefined,
           cardId: validCardId,
           cardQty: validCardQty,
+          kind: isWish ? 'wish' : g.kind,
         };
 
         // Deduplicate dual WebSocket + Firestore deliveries that carry the same gift payload
@@ -285,8 +299,10 @@ export default function App() {
       const first = freshMail[0];
       setToastNotice(
         freshMail.length === 1
-          ? `New Mail (${first.note || 'Moderator Gift'})! Open your Mailbox to claim.`
-          : `${freshMail.length} new gifts arrived! Open your Mailbox to claim.`
+          ? first.kind === 'wish'
+            ? `${first.note || 'Seasonal Wish'} Open your Mailbox to read it.`
+            : `New Mail (${first.note || 'Moderator Gift'})! Open your Mailbox to claim.`
+          : `${freshMail.length} new messages arrived! Open your Mailbox to check.`
       );
       setSave((prev) => {
         const existingKeys = new Set(
@@ -343,7 +359,11 @@ export default function App() {
     if (tokenGain > 0)
       parts.push(`+${tokenGain} Special Token${tokenGain === 1 ? '' : 's'}`);
     if (card) parts.push(`+${cardQty}× ${card.name}`);
-    setToastNotice(`Claimed ${parts.join(', ')}!`);
+    if (parts.length > 0) {
+      setToastNotice(`Claimed ${parts.join(', ')}!`);
+    } else {
+      setToastNotice(grant.kind === 'wish' ? 'Merry Christmas from Crownfall!' : 'Mail marked as read.');
+    }
   };
 
   const handleClaimMailAll = () => {
@@ -393,7 +413,11 @@ export default function App() {
     if (totalTokens > 0)
       parts.push(`+${totalTokens} Special Token${totalTokens === 1 ? '' : 's'}`);
     if (totalCards > 0) parts.push(`+${totalCards} card${totalCards === 1 ? '' : 's'}`);
-    setToastNotice(`Claimed all mail: ${parts.join(', ')}!`);
+    if (parts.length > 0) {
+      setToastNotice(`Claimed all mail: ${parts.join(', ')}!`);
+    } else {
+      setToastNotice('All messages marked as read.');
+    }
   };
 
   // Keyboard shortcut Ctrl+Shift+M to open Hidden Admin Console
@@ -480,6 +504,24 @@ export default function App() {
       void checkPlayerModerationStatus();
     }
   }, [mailboxOpen, checkPlayerModerationStatus]);
+
+  // Sync seasonal Christmas theme class on <html> and auto-deliver Christmas Day wish (Dec 25–26)
+  useEffect(() => {
+    const syncSeasonalState = () => {
+      const active = isChristmasThemeActive(new Date());
+      setChristmasActive(active);
+      document.documentElement.classList.toggle('theme-christmas', active);
+      const wish = getChristmasWishMail(new Date());
+      if (wish) {
+        claimGrantsIfNew([wish]);
+      }
+    };
+    syncSeasonalState();
+    const timer = window.setInterval(syncSeasonalState, 60_000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [claimGrantsIfNew]);
 
   // Lightweight fallback check if WebSocket is temporarily offline (e.g. Discord Activity hiccup)
   useEffect(() => {
@@ -744,6 +786,20 @@ export default function App() {
     });
   };
 
+  const handleRedeemCode = (codeId: string, gold: number, shards: number): boolean => {
+    if (save.redeemedCodes.includes(codeId)) return false;
+    setSave((prev) => {
+      if (prev.redeemedCodes.includes(codeId)) return prev;
+      return {
+        ...prev,
+        gold: prev.gold + Math.max(0, Math.round(gold)),
+        shards: prev.shards + Math.max(0, Math.round(shards)),
+        redeemedCodes: [...prev.redeemedCodes, codeId],
+      };
+    });
+    return true;
+  };
+
   const handleToggleSound = () => {
     setSave((prev) => ({
       ...prev,
@@ -828,12 +884,15 @@ export default function App() {
 
   if (!save.hasCompletedWelcome && !isBanned && !isMaintenanceBlocked) {
     return (
-      <>
-        <WelcomeScreen
-          initialName={save.playerName}
-          playerUid={save.playerUid}
-          onComplete={handleWelcomeComplete}
-        />
+      <div className="relative min-h-screen bg-[var(--cf-bg)]">
+        {christmasActive && <ChristmasBackdrop />}
+        <div className="relative z-10">
+          <WelcomeScreen
+            initialName={save.playerName}
+            playerUid={save.playerUid}
+            onComplete={handleWelcomeComplete}
+          />
+        </div>
         <ConsoleErrorBoundary>
           <AdminConsoleModal
             open={adminOpen}
@@ -860,14 +919,15 @@ export default function App() {
             }}
           />
         </ConsoleErrorBoundary>
-      </>
+      </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#0E131D] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[var(--cf-bg)] text-slate-100 flex flex-col relative">
+      {christmasActive && <ChristmasBackdrop />}
       {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0E131D]/92 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[var(--cf-border)] bg-[var(--cf-bg-glass)] backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
           <button
             type="button"
@@ -913,7 +973,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveTab('packs')}
-              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#151C2A] border border-amber-400/35 text-amber-300 font-mono tabular-nums text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[var(--cf-surface)] border border-amber-400/35 text-amber-300 font-mono tabular-nums text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               title="Gold Treasury"
             >
               <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
@@ -935,7 +995,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveTab('binder')}
-              className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl bg-[#151C2A] border border-sky-400/30 text-sky-300 font-mono tabular-nums text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl bg-[var(--cf-surface)] border border-sky-400/30 text-sky-300 font-mono tabular-nums text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               title="Crown Shards for Crafting"
             >
               <Gem className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
@@ -946,7 +1006,7 @@ export default function App() {
               type="button"
               onClick={() => setMailboxOpen(true)}
               aria-label={`Open Mailbox${save.mailbox.length > 0 ? ` (${save.mailbox.length} unclaimed)` : ''}`}
-              className="relative min-h-[38px] min-w-[38px] px-2 rounded-xl bg-[#151C2A] border border-white/10 text-slate-300 hover:text-amber-300 hover:border-amber-400/40 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              className="relative min-h-[38px] min-w-[38px] px-2 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 hover:text-amber-300 hover:border-amber-400/40 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
               title="Mailbox"
             >
               <Mail className="w-4 h-4" aria-hidden="true" />
@@ -961,7 +1021,7 @@ export default function App() {
               type="button"
               onClick={handleToggleSound}
               aria-label={save.soundOn ? 'Mute sound effects' : 'Enable sound effects'}
-              className="min-h-[38px] min-w-[38px] rounded-xl bg-[#151C2A] border border-white/10 text-slate-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
+              className="min-h-[38px] min-w-[38px] rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
             >
               {save.soundOn ? (
                 <Volume2 className="w-4 h-4" aria-hidden="true" />
@@ -981,6 +1041,7 @@ export default function App() {
             </button>
           </div>
         </div>
+        {christmasActive && <ChristmasStringLights />}
       </header>
 
       {/* Global Broadcast Banner */}
@@ -1021,7 +1082,7 @@ export default function App() {
 
       {/* Live Gift / Kick Toast */}
       {toastNotice && (
-        <div className="fixed top-16 right-4 z-40 max-w-sm rounded-2xl bg-[#151D2E] border border-amber-400/50 px-4 py-3 shadow-2xl flex items-start gap-2.5 text-xs text-amber-100">
+        <div className="fixed top-16 right-4 z-40 max-w-sm rounded-2xl bg-[var(--cf-surface)] border border-amber-400/50 px-4 py-3 shadow-2xl flex items-start gap-2.5 text-xs text-amber-100">
           <Gift className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="flex-1 space-y-1.5">
             <p>{toastNotice}</p>
@@ -1050,7 +1111,7 @@ export default function App() {
       )}
 
       {/* Main Content OR Suspension / Maintenance Lock */}
-      <main className="flex-1 pb-24 md:pb-8 flex flex-col">
+      <main className="relative z-10 flex-1 pb-24 md:pb-8 flex flex-col">
         {isBanned && !adminToken ? (
           <div className="max-w-lg mx-auto my-auto px-4 py-14 text-center space-y-4">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center text-rose-300">
@@ -1152,6 +1213,7 @@ export default function App() {
               <QuestsHub
                 save={save}
                 onClaimQuest={handleClaimQuest}
+                onRedeemCode={handleRedeemCode}
                 onRenamePlayer={(nextName) =>
                   setSave((prev) => ({ ...prev, playerName: nextName }))
                 }
@@ -1161,14 +1223,17 @@ export default function App() {
         )}
 
         {/* Discreet Footer with Hidden Moderation Lock Entry */}
-        <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-2 border-t border-white/5 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Crownfall · 20 Elements · {CARD_CATALOG.length} Cards</span>
+        <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-2 border-t border-[var(--cf-border)] flex items-center justify-between text-[11px] text-slate-400">
+          <span>
+            Crownfall · 20 Elements · {CARD_CATALOG.length} Cards
+            {christmasActive ? ' · Winter Edition' : ''}
+          </span>
           <button
             type="button"
             onClick={() => setAdminOpen(true)}
             aria-label="Open Moderation and Game Control Console"
             title="Moderation Console (Ctrl+Shift+M)"
-            className="min-h-[36px] px-2.5 rounded-lg text-slate-500 hover:text-amber-300 hover:bg-[#151C2A] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="min-h-[36px] px-2.5 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-[var(--cf-surface)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{adminToken ? 'Admin Active' : 'Console'}</span>
@@ -1179,7 +1244,7 @@ export default function App() {
       {/* Mobile Bottom 5-Tab Thumb Navigation */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-white/10 bg-[#0E131D]/95 backdrop-blur-md grid grid-cols-5 h-16"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--cf-border)] bg-[var(--cf-bg-nav)] backdrop-blur-md grid grid-cols-5 h-16"
       >
         <button
           type="button"

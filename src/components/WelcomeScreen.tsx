@@ -40,7 +40,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   return (
     <section
       aria-label="Welcome to Crownfall"
-      className="min-h-screen w-full bg-[#0E131D] text-slate-100 flex items-center justify-center px-4 sm:px-6 py-8 sm:py-12"
+      className="min-h-screen w-full text-slate-100 flex items-center justify-center px-4 sm:px-6 py-8 sm:py-12"
     >
       <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
         {/* Left: Featured Card Anchor */}
@@ -80,7 +80,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
           <form
             onSubmit={handleSubmit}
-            className="rounded-2xl bg-[#151C2A] border border-white/10 p-5 sm:p-6 space-y-4 max-w-lg"
+            className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 sm:p-6 space-y-4 max-w-lg"
           >
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -106,7 +106,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   if (error) setError(null);
                 }}
                 placeholder="Enter your duelist name..."
-                className="w-full min-h-[48px] px-4 rounded-xl bg-[#0E131D] border border-white/15 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                className="w-full min-h-[48px] px-4 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
               />
               {error && <p className="text-xs text-rose-300">{error}</p>}
             </div>
@@ -142,7 +142,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
             <button
               type="submit"
-              className="min-h-[52px] w-full px-5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm hover:bg-amber-400 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-amber-500/15"
+              className="min-h-[52px] w-full px-5 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] font-bold text-sm hover:bg-[var(--cf-primary-hover)] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 cursor-pointer shadow-lg"
             >
               <span>Continue to Tutorial</span>
               <ChevronRight className="w-4 h-4" aria-hidden="true" />

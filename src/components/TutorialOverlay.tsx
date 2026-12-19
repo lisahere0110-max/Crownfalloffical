@@ -138,7 +138,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
       aria-label={`Tutorial step ${safeIndex + 1} of ${TUTORIAL_STEPS.length}: ${step.title}`}
       className="fixed inset-x-3 bottom-[4.5rem] md:bottom-5 z-40 flex justify-center pointer-events-none"
     >
-      <div className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#151C2A]/98 backdrop-blur-md border border-amber-400/45 shadow-2xl p-4 sm:p-5 space-y-3.5 transition-all duration-200">
+      <div className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[var(--cf-surface)] backdrop-blur-md border border-amber-400/45 shadow-2xl p-4 sm:p-5 space-y-3.5 transition-all duration-200">
         {/* Header Row */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
@@ -162,7 +162,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
             type="button"
             onClick={onSkip}
             aria-label="Skip tutorial"
-            className="min-h-[36px] min-w-[36px] rounded-xl text-slate-400 hover:text-white hover:bg-[#1E283D] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            className="min-h-[36px] min-w-[36px] rounded-xl text-slate-400 hover:text-white hover:bg-[var(--cf-surface-alt)] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -227,7 +227,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
               type="button"
               onClick={goPrev}
               disabled={isFirst}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#0E131D] border border-white/15 text-xs font-semibold text-slate-200 hover:border-white/30 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-xs font-semibold text-slate-200 hover:border-white/30 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span>Back</span>
@@ -236,7 +236,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
             <button
               type="button"
               onClick={goNext}
-              className="min-h-[40px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 active:scale-[0.98] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-all"
+              className="min-h-[40px] px-4 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] active:scale-[0.98] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-all"
             >
               <span>
                 {isLast ? (isReplay ? 'Finish Tour' : 'Finish & Claim Bonus') : 'Next Step'}

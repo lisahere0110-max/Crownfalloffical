@@ -213,19 +213,19 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="rounded-xl bg-[#151C2A] border border-amber-400/30 px-3.5 py-2 flex items-center gap-2 text-xs">
+          <div className="rounded-xl bg-[var(--cf-surface)] border border-amber-400/30 px-3.5 py-2 flex items-center gap-2 text-xs">
             <Coins className="w-4 h-4 text-amber-400" aria-hidden="true" />
             <span className="font-mono tabular-nums font-bold text-amber-300">{gold}G</span>
           </div>
 
-          <div className="rounded-xl bg-[#151C2A] border border-sky-400/30 px-3.5 py-2 flex items-center gap-2 text-xs">
+          <div className="rounded-xl bg-[var(--cf-surface)] border border-sky-400/30 px-3.5 py-2 flex items-center gap-2 text-xs">
             <Gem className="w-4 h-4 text-sky-400" aria-hidden="true" />
             <span className="font-mono tabular-nums font-bold text-sky-300">
               {shards} Shards
             </span>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#151C2A] border border-white/10">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)]">
             {([0, 1] as const).map((slot) => (
               <button
                 key={slot}
@@ -233,7 +233,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                 onClick={() => onSelectDeckSlot(slot)}
                 className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   activeDeckIdx === slot
-                    ? 'bg-amber-500 text-slate-950'
+                    ? 'bg-[var(--cf-primary)] text-[var(--cf-primary-text)]'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -245,7 +245,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
       </div>
 
       {/* Active Deck Strip */}
-      <div className="rounded-2xl bg-[#151C2A] border border-white/10 p-4 space-y-3">
+      <div className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="font-mono tabular-nums text-sm font-bold text-white">
@@ -267,7 +267,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
           <button
             type="button"
             onClick={handleAutoBuild}
-            className="min-h-[38px] px-3.5 rounded-xl bg-[#1D2638] border border-amber-400/35 text-amber-200 text-xs font-semibold hover:bg-[#26324B] inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[38px] px-3.5 rounded-xl bg-[var(--cf-surface-alt)] border border-amber-400/35 text-amber-200 text-xs font-semibold hover:bg-[var(--cf-surface-hover)] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Auto-Build Best Deck</span>
@@ -284,7 +284,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                 key={cardId}
                 type="button"
                 onClick={() => handleRemoveCard(cardId)}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#1D2638] border border-white/10 hover:border-rose-400/50 text-xs text-slate-100 inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[var(--cf-surface-alt)] border border-[var(--cf-border)] hover:border-rose-400/50 text-xs text-slate-100 inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <span className="font-semibold">{c.name}</span>
                 <span className="font-mono tabular-nums text-[11px] text-sky-300">Lv.{lv}</span>
@@ -312,7 +312,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                 setPage(1);
               }}
               placeholder={`Search ${CARD_CATALOG.length} cards, elements, or rarities...`}
-              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-[#151C2A] border border-white/10 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
             />
           </div>
 
@@ -325,7 +325,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
             className={`min-h-[44px] px-4 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
               ownedOnly
                 ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                : 'bg-[#151C2A] border-white/10 text-slate-300 hover:text-white'
+                : 'bg-[var(--cf-surface)] border-[var(--cf-border)] text-slate-300 hover:text-white'
             }`}
           >
             {ownedOnly ? `Owned Only (${ownedUniqueCount})` : `Show All ${CARD_CATALOG.length}`}
@@ -342,8 +342,8 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                 onClick={() => handleFilterChange(f)}
                 className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   active
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-[#151C2A] border border-white/10 text-slate-300 hover:text-white'
+                    ? 'bg-[var(--cf-primary)] text-[var(--cf-primary-text)]'
+                    : 'bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 hover:text-white'
                 }`}
               >
                 {f !== 'All' && f !== 'Trainer' && <EnergyBadge type={f} size="xs" />}
@@ -370,7 +370,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
           return (
             <div
               key={card.id}
-              className="rounded-2xl bg-[#151C2A] border border-white/10 p-2.5 flex flex-col justify-between gap-2"
+              className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-2.5 flex flex-col justify-between gap-2"
             >
               <div className={owned === 0 || isDisabled ? 'opacity-45 grayscale' : ''}>
                 <TradingCard
@@ -403,7 +403,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                         onClick={() => handleRemoveCard(card.id)}
                         disabled={inDeck === 0}
                         aria-label={`Remove ${card.name}`}
-                        className="min-h-[36px] flex-1 rounded-xl bg-[#1D2638] text-slate-200 hover:bg-[#27334B] disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center cursor-pointer"
+                        className="min-h-[36px] flex-1 rounded-xl bg-[var(--cf-surface-alt)] text-slate-200 hover:bg-[var(--cf-surface-hover)] disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center cursor-pointer"
                       >
                         <Minus className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -415,7 +415,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                         onClick={() => handleAddCard(card.id)}
                         disabled={!canAdd}
                         aria-label={`Add ${card.name}`}
-                        className="min-h-[36px] flex-1 rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center cursor-pointer"
+                        className="min-h-[36px] flex-1 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] hover:bg-[var(--cf-primary-hover)] disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center cursor-pointer"
                       >
                         <Plus className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -427,7 +427,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                         setFlippedInspect(false);
                         setInspectedCard(card);
                       }}
-                      className="w-full min-h-[34px] rounded-lg bg-[#1D2638] border border-amber-400/30 text-[11px] font-semibold text-amber-200 hover:bg-[#26324B] inline-flex items-center justify-center gap-1 cursor-pointer"
+                      className="w-full min-h-[34px] rounded-lg bg-[var(--cf-surface-alt)] border border-amber-400/30 text-[11px] font-semibold text-amber-200 hover:bg-[var(--cf-surface-hover)] inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <ArrowUpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
@@ -442,7 +442,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                           soundFx.playEnergyAttach();
                           onSalvageExtras(card.id, salvageVal);
                         }}
-                        className="w-full min-h-[32px] rounded-lg bg-[#1B2538] border border-sky-400/30 text-[11px] font-semibold text-sky-300 hover:bg-[#223048] cursor-pointer"
+                        className="w-full min-h-[32px] rounded-lg bg-[var(--cf-surface-alt)] border border-sky-400/30 text-[11px] font-semibold text-sky-300 hover:bg-[var(--cf-surface-hover)] cursor-pointer"
                       >
                         Salvage Extra (+{salvageVal}S)
                       </button>
@@ -461,7 +461,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                       soundFx.playRareReveal();
                       onCraftCard(card.id, craftCost);
                     }}
-                    className="w-full min-h-[38px] rounded-xl bg-[#1B2538] border border-sky-400/40 text-xs font-semibold text-sky-200 hover:bg-sky-500 hover:text-slate-950 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="w-full min-h-[38px] rounded-xl bg-[var(--cf-surface-alt)] border border-sky-400/40 text-xs font-semibold text-sky-200 hover:bg-sky-500 hover:text-slate-950 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Hammer className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Craft ({craftCost}S)</span>
@@ -485,7 +485,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
               type="button"
               disabled={safePage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="min-h-[40px] px-3 rounded-xl bg-[#151C2A] border border-white/10 text-xs font-semibold text-slate-200 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[40px] px-3 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-xs font-semibold text-slate-200 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span>Prev</span>
@@ -497,7 +497,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
               type="button"
               disabled={safePage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="min-h-[40px] px-3 rounded-xl bg-[#151C2A] border border-white/10 text-xs font-semibold text-slate-200 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[40px] px-3 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-xs font-semibold text-slate-200 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
             >
               <span>Next</span>
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
@@ -515,7 +515,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
           onClick={() => setInspectedCard(null)}
         >
           <div
-            className="w-full max-w-3xl rounded-2xl bg-[#141B29] border border-white/15 p-4 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-5 my-auto"
+            className="w-full max-w-3xl rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border-strong)] p-4 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-5 my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="md:col-span-5 flex flex-col items-center gap-2">
@@ -579,7 +579,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                     type="button"
                     onClick={() => setInspectedCard(null)}
                     aria-label="Close card inspector"
-                    className="min-h-[40px] min-w-[40px] rounded-xl bg-[#1D2638] text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
+                    className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--cf-surface-alt)] text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <X className="w-5 h-5" aria-hidden="true" />
                   </button>
@@ -598,8 +598,8 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                           key={`${inspectedCard.id}-ab-${ab.unlockLevel}`}
                           className={`rounded-xl border px-3 py-2 text-xs ${
                             unlocked
-                              ? 'bg-[#192338] border-emerald-400/35 text-slate-100'
-                              : 'bg-[#0E131E] border-white/10 text-slate-400 opacity-75'
+                              ? 'bg-[var(--cf-surface-alt)] border-emerald-400/35 text-slate-100'
+                              : 'bg-[var(--cf-surface-deep)] border-[var(--cf-border)] text-slate-400 opacity-75'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">

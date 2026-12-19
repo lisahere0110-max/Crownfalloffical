@@ -1034,8 +1034,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             return (
               <div
                 key={bot.id}
-                className={`rounded-2xl bg-[#151C2A] border p-5 flex flex-col justify-between gap-4 ${
-                  isNextStage ? 'border-amber-400/60' : 'border-white/10'
+                className={`rounded-2xl bg-[var(--cf-surface)] border p-5 flex flex-col justify-between gap-4 ${
+                  isNextStage ? 'border-amber-400/60' : 'border-[var(--cf-border)]'
                 }`}
               >
                 <div className="space-y-2">
@@ -1065,7 +1065,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <button
                   type="button"
                   onClick={() => startBotMatch(bot)}
-                  className="min-h-[46px] w-full rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="min-h-[46px] w-full rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Swords className="w-4 h-4" aria-hidden="true" />
                   <span>Play Stage {idx + 1}</span>
@@ -1076,7 +1076,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
 
         {/* Live WebSocket PvP */}
-        <div className="rounded-2xl bg-[#151C2A] border border-sky-400/25 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <div className="rounded-2xl bg-[var(--cf-surface)] border border-sky-400/25 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
           <div className="lg:col-span-7 space-y-2">
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-300">
               <Users className="w-4 h-4" aria-hidden="true" />
@@ -1107,7 +1107,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <button
               type="button"
               onClick={() => connectPvP('room:create')}
-              className="min-h-[44px] w-full rounded-xl bg-[#1D2638] border border-sky-400/40 text-sky-200 text-xs font-bold hover:bg-[#26324A] transition-colors cursor-pointer"
+              className="min-h-[44px] w-full rounded-xl bg-[var(--cf-surface-alt)] border border-sky-400/40 text-sky-200 text-xs font-bold hover:bg-[var(--cf-surface-hover)] transition-colors cursor-pointer"
             >
               Create PvP Room
             </button>
@@ -1119,7 +1119,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
                 placeholder="Room Code (e.g. X7K2)"
                 maxLength={12}
-                className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#0D121C] border border-white/15 text-sm font-mono uppercase text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                className="flex-1 min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-sm font-mono uppercase text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
               />
               <button
                 type="button"
@@ -1141,7 +1141,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   if (roomView.status === 'WAITING') {
     return (
       <div className="max-w-lg mx-auto px-4 py-12 text-center space-y-6">
-        <div className="rounded-2xl bg-[#151C2A] border border-white/10 p-6 space-y-4">
+        <div className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-6 space-y-4">
           <p className="text-xs font-semibold text-sky-300">Live PvP Room Ready</p>
           <h2
             style={{ fontFamily: 'var(--font-display)' }}
@@ -1150,14 +1150,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             Share Room Code
           </h2>
           <div className="flex items-center justify-center gap-3">
-            <span className="font-mono tabular-nums text-3xl font-bold tracking-widest text-amber-300 px-5 py-2.5 rounded-xl bg-[#0D121C] border border-amber-400/40">
+            <span className="font-mono tabular-nums text-3xl font-bold tracking-widest text-amber-300 px-5 py-2.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/40">
               {roomView.code}
             </span>
             <button
               type="button"
               onClick={() => handleCopyRoomCode(roomView.code)}
               aria-label="Copy room code"
-              className="min-h-[48px] min-w-[48px] rounded-xl bg-[#1D2638] text-white inline-flex items-center justify-center cursor-pointer"
+              className="min-h-[48px] min-w-[48px] rounded-xl bg-[var(--cf-surface-alt)] text-white inline-flex items-center justify-center cursor-pointer"
             >
               {copiedCode ? <Check className="w-5 h-5 text-emerald-400" /> : <Copy className="w-5 h-5" />}
             </button>
@@ -1165,7 +1165,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           <button
             type="button"
             onClick={leaveMatch}
-            className="min-h-[44px] px-5 rounded-xl bg-[#1D2638] text-slate-300 text-xs font-semibold hover:text-white cursor-pointer"
+            className="min-h-[44px] px-5 rounded-xl bg-[var(--cf-surface-alt)] text-slate-300 text-xs font-semibold hover:text-white cursor-pointer"
           >
             Cancel Room
           </button>
@@ -1197,7 +1197,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   return (
     <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 space-y-2.5 pb-24 md:pb-8">
       {/* Opponent Leader Bar + Weather + Exit */}
-      <div className="rounded-2xl bg-[#141B29] border border-white/10 p-3 flex items-center justify-between gap-3">
+      <div className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-3 flex items-center justify-between gap-3">
         <div className="flex-1 min-w-0 space-y-1">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-bold text-white truncate">
@@ -1228,7 +1228,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             type="button"
             onClick={() => setShowMatchRules((p) => !p)}
             aria-label="Toggle 20-element matrix"
-            className="min-h-[38px] px-2.5 rounded-xl bg-[#1D2638] text-amber-200 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[38px] px-2.5 rounded-xl bg-[var(--cf-surface-alt)] text-amber-200 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Matrix</span>
@@ -1237,7 +1237,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           <button
             type="button"
             onClick={leaveMatch}
-            className="min-h-[38px] px-3 rounded-xl bg-[#1D2638] text-slate-300 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[38px] px-3 rounded-xl bg-[var(--cf-surface-alt)] text-slate-300 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Exit</span>
@@ -1247,7 +1247,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
       {/* Collapsible 20-Element Matrix Quick Lookup */}
       {showMatchRules && (
-        <div className="rounded-xl bg-[#172133] border border-amber-400/35 p-3 space-y-2 text-[11px] text-slate-200">
+        <div className="rounded-xl bg-[var(--cf-surface)] border border-amber-400/35 p-3 space-y-2 text-[11px] text-slate-200">
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-amber-300">20-Element Quick Matrix</span>
             <button
@@ -1502,7 +1502,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-[#151C2A] border border-amber-400/40 p-6 text-center space-y-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[var(--cf-surface)] border border-amber-400/40 p-6 text-center space-y-4">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
               <Trophy className="w-8 h-8" aria-hidden="true" />
             </div>
@@ -1557,7 +1557,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     leaveMatch();
                   }
                 }}
-                className="min-h-[46px] w-full rounded-xl bg-amber-500 text-slate-950 text-sm font-bold hover:bg-amber-400 cursor-pointer"
+                className="min-h-[46px] w-full rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-sm font-bold hover:bg-[var(--cf-primary-hover)] cursor-pointer"
               >
                 {mode === 'BOT' ? 'Rematch' : 'Back to Battle Lobby'}
               </button>
@@ -1567,7 +1567,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   leaveMatch();
                   onGoToPacks();
                 }}
-                className="min-h-[44px] w-full rounded-xl bg-[#1D2638] text-slate-100 text-xs font-semibold hover:bg-[#27334B] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] w-full rounded-xl bg-[var(--cf-surface-alt)] text-slate-100 text-xs font-semibold hover:bg-[var(--cf-surface-hover)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 text-amber-300" aria-hidden="true" />
                 <span>Open Booster Packs</span>
