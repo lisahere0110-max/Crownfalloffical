@@ -29,6 +29,7 @@ import {
   getRarityRank,
   getSalvageValue,
   getUpgradeCost,
+  isSpecialCardId,
   type CombatElement,
 } from '../shared/cards';
 import { type CardOverride, getEffectiveCardStats } from '../shared/moderation';
@@ -447,6 +448,11 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                       </button>
                     )}
                   </div>
+                ) : isSpecialCardId(card.id) ? (
+                  <div className="w-full min-h-[38px] rounded-xl bg-[#181529] border border-fuchsia-400/35 text-[11px] font-semibold text-fuchsia-300 inline-flex items-center justify-center gap-1.5 px-2 text-center">
+                    <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Special Pack Only</span>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -555,6 +561,11 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                     {inspectedCard.relationship && (
                       <p className="text-xs font-semibold text-pink-300 mt-1">
                         ♥ {inspectedCard.relationship.label} · {inspectedCard.relationship.bondBonus}
+                      </p>
+                    )}
+                    {inspectedCard.shortDescription && (
+                      <p className="text-xs italic text-slate-300 mt-1">
+                        {inspectedCard.shortDescription}
                       </p>
                     )}
                     {cardOverrides[inspectedCard.id]?.disabled && (

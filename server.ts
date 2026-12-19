@@ -1241,12 +1241,13 @@ async function startServer() {
       const targetKey = normalizeGrantTargetKey(String(raw.targetKey || raw.targetName || ''));
       const gold = Math.max(0, Math.min(50000, Math.round(Number(raw.gold) || 0)));
       const shards = Math.max(0, Math.min(50000, Math.round(Number(raw.shards) || 0)));
+      const specialTokens = Math.max(0, Math.min(50, Math.round(Number(raw.specialTokens) || 0)));
       const requestedCardId = typeof raw.cardId === 'string' ? raw.cardId.trim() : '';
       const validCardId = requestedCardId && CARD_BY_ID[requestedCardId] ? requestedCardId : '';
       const cardQty = validCardId
         ? Math.max(1, Math.min(10, Math.round(Number(raw.cardQty) || 1)))
         : 0;
-      if (targetKey && (gold > 0 || shards > 0 || (validCardId && cardQty > 0))) {
+      if (targetKey && (gold > 0 || shards > 0 || specialTokens > 0 || (validCardId && cardQty > 0))) {
         const sanitized: PlayerGrantRecord = {
           grantId:
             typeof raw.grantId === 'string' && raw.grantId.trim()
@@ -1261,6 +1262,7 @@ async function startServer() {
                 : targetKey,
           gold,
           shards,
+          ...(specialTokens > 0 ? { specialTokens } : {}),
           ...(validCardId ? { cardId: validCardId, cardQty } : {}),
           note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 160) : '',
           active: raw.active !== false,

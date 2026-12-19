@@ -25,6 +25,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Crown,
 } from 'lucide-react';
 import { BOOSTER_PACKS, CARD_BY_ID, CARD_CATALOG } from '../shared/cards';
 import {
@@ -64,6 +65,52 @@ import {
 } from '../lib/firebase';
 
 type AdminTab = 'rooms' | 'broadcasts' | 'balance' | 'grants';
+
+function isRunningInDiscordFrame(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    /\.discordsays\.com$/i.test(window.location.hostname) ||
+    new URLSearchParams(window.location.search).has('frame_id')
+  );
+}
+
+function formatFirebaseAuthError(err: unknown, inDiscord: boolean): string {
+  const rawCode =
+    err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+      ? err.code
+      : '';
+  const rawMessage = err instanceof Error ? err.message : '';
+  const matchedCode = rawCode || (rawMessage.match(/auth\/[a-z0-9-]+/i)?.[0] ?? '');
+  const code = matchedCode.toLowerCase();
+  const host =
+    typeof window !== 'undefined' && window.location.hostname
+      ? window.location.hostname
+      : 'your Render domain';
+
+  if (
+    code === 'auth/internal-error' ||
+    code === 'auth/popup-blocked' ||
+    code === 'auth/operation-not-supported-in-this-environment' ||
+    code === 'auth/web-storage-unsupported'
+  ) {
+    if (inDiscord) {
+      return 'Google sign-in popups are blocked inside Discord. To unlock inside Discord, add ADMIN_PASSCODE under Render → Environment Variables and redeploy. You can also open your Crownfall site directly in a normal browser tab to sign in with Google.';
+    }
+    return `Google sign-in could not complete in this browser (${code}). Allow popups, confirm "${host}" is added under Firebase Console → Authentication → Settings → Authorized domains, or unlock using ADMIN_PASSCODE.`;
+  }
+
+  if (code === 'auth/unauthorized-domain') {
+    return inDiscord
+      ? 'Discord’s iframe domain is not authorized for Google sign-in. Add ADMIN_PASSCODE in Render → Environment Variables to unlock inside Discord, or open your Crownfall URL directly in a browser.'
+      : `Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, then try Google sign-in again.`;
+  }
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google sign-in popup was closed before completing.';
+  }
+
+  return rawMessage || 'Google sign-in was canceled or blocked.';
+}
 
 interface AdminConsoleModalProps {
   open: boolean;
@@ -145,10 +192,12 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [grantTarget, setGrantTarget] = useState('');
   const [grantGold, setGrantGold] = useState('250');
   const [grantShards, setGrantShards] = useState('50');
+  const [grantSpecialTokens, setGrantSpecialTokens] = useState('0');
   const [grantCardId, setGrantCardId] = useState('');
   const [grantCardQty, setGrantCardQty] = useState('1');
   const [grantCardSearch, setGrantCardSearch] = useState('');
   const [grantNote, setGrantNote] = useState('Arena Moderator Gift');
+  const [grantSending, setGrantSending] = useState(false);
   const [grantsList, setGrantsList] = useState<PlayerGrantRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
@@ -420,9 +469,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       }
       onAuthenticated(data.token, data.actor || `Owner:${user.email}`);
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'Google sign-in was canceled or blocked.'
-      );
+      setAuthError(formatFirebaseAuthError(err, isRunningInDiscordFrame()));
     } finally {
       setGoogleUnlockBusy(false);
     }
@@ -485,7 +532,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       }
     } catch (err) {
       setCloudAdmin({ uid: null, checking: false, isAdmin: false, isOwner: false });
-      showToast('err', err instanceof Error ? err.message : 'Google sign-in canceled.');
+      showToast('err', formatFirebaseAuthError(err, isRunningInDiscordFrame()));
     }
   };
 
@@ -773,6 +820,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   // === GRANTS ===
   const handleSendGrant = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (grantSending) return;
     if (!adminToken) {
       showToast('err', 'Unlock the Admin Console with your passcode first.');
       return;
@@ -783,12 +831,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
     const goldVal = Math.max(0, Math.min(50000, Math.round(Number(grantGold) || 0)));
     const shardsVal = Math.max(0, Math.min(50000, Math.round(Number(grantShards) || 0)));
+    const specialTokensVal = Math.max(0, Math.min(50, Math.round(Number(grantSpecialTokens) || 0)));
     const selectedCard = grantCardId && CARD_BY_ID[grantCardId] ? CARD_BY_ID[grantCardId] : undefined;
     const cardQtyVal = selectedCard
       ? Math.max(1, Math.min(10, Math.round(Number(grantCardQty) || 1)))
       : 0;
-    if (goldVal === 0 && shardsVal === 0 && !selectedCard) {
-      showToast('err', 'Enter Gold, Shards, or select a Card to gift.');
+    if (goldVal === 0 && shardsVal === 0 && specialTokensVal === 0 && !selectedCard) {
+      showToast('err', 'Enter Gold, Shards, Special Tokens, or select a Card to gift.');
       return;
     }
 
@@ -800,6 +849,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       targetName: displayTarget,
       gold: goldVal,
       shards: shardsVal,
+      ...(specialTokensVal > 0 ? { specialTokens: specialTokensVal } : {}),
       ...(selectedCard ? { cardId: selectedCard.id, cardQty: cardQtyVal } : {}),
       note: grantNote.trim() || 'Arena Moderator Gift',
       active: true,
@@ -807,6 +857,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       createdAtMs: Date.now(),
     };
 
+    setGrantSending(true);
     try {
       let finalRecord = localRecord;
       let savedToCloud = false;
@@ -817,14 +868,20 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           shardsVal,
           grantNote,
           selectedCard?.id || '',
-          cardQtyVal
+          cardQtyVal,
+          specialTokensVal
         );
         savedToCloud = true;
         const cardDesc = selectedCard ? `, ${cardQtyVal}× ${selectedCard.name}` : '';
+        const tokenDesc = specialTokensVal > 0 ? `, +${specialTokensVal} Special Tokens` : '';
         await persistAudit(
-          selectedCard ? 'GRANT_GIFT_CARD' : 'GRANT_CURRENCY',
+          selectedCard
+            ? 'GRANT_GIFT_CARD'
+            : specialTokensVal > 0
+              ? 'GRANT_SPECIAL_TOKENS'
+              : 'GRANT_CURRENCY',
           displayTarget,
-          `+${goldVal} Gold, +${shardsVal} Shards${cardDesc} (${grantNote})`
+          `+${goldVal} Gold, +${shardsVal} Shards${tokenDesc}${cardDesc} (${grantNote})`
         );
       }
 
@@ -840,6 +897,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       }
 
       setGrantTarget('');
+      setGrantSpecialTokens('0');
       setGrantCardId('');
       setGrantCardQty('1');
       setGrantCardSearch('');
@@ -847,6 +905,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       const summaryParts: string[] = [];
       if (goldVal > 0) summaryParts.push(`+${goldVal}G`);
       if (shardsVal > 0) summaryParts.push(`+${shardsVal}S`);
+      if (specialTokensVal > 0) summaryParts.push(`+${specialTokensVal} Special Token${specialTokensVal === 1 ? '' : 's'}`);
       if (selectedCard) summaryParts.push(`${cardQtyVal}× ${selectedCard.name}`);
       showToast(
         'ok',
@@ -854,6 +913,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       );
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Failed to send grant.');
+    } finally {
+      setGrantSending(false);
     }
   };
 
@@ -1090,17 +1151,25 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 </button>
               </form>
             ) : (
-              <div className="rounded-xl bg-[#0B1019] border border-amber-400/25 p-3.5 text-xs text-amber-100/90 leading-relaxed space-y-1">
-                <p className="font-semibold text-amber-300">No server passcode is set yet</p>
+              <div className="rounded-xl bg-[#0B1019] border border-amber-400/30 p-3.5 text-xs text-amber-100/90 leading-relaxed space-y-1.5">
+                <p className="font-semibold text-amber-300">Password box is hidden because ADMIN_PASSCODE is not set on the server</p>
                 <p className="text-[11px] text-slate-300">
-                  For permanent password login (and inside Discord where popups are blocked), add{' '}
-                  <code className="text-sky-300">ADMIN_PASSCODE</code> in Render → Environment Variables and redeploy.
+                  1. Open Render → your Crownfall service → <strong>Environment</strong>.
+                  <br />
+                  2. Add key <code className="text-sky-300">ADMIN_PASSCODE</code> with your secret password.
+                  <br />
+                  3. Click <strong>Save &amp; Deploy</strong> (redeploy) — the password box will appear here automatically.
                 </p>
               </div>
             )}
 
             {googleOwnerUnlockAvailable && (
               <div className="pt-3 border-t border-white/10 space-y-2.5">
+                {isRunningInDiscordFrame() && (
+                  <div className="rounded-xl bg-amber-950/50 border border-amber-400/35 px-3 py-2 text-[11px] text-amber-100 leading-relaxed">
+                    <strong>Discord note:</strong> Discord blocks Google sign-in popups inside Activities. Use <code className="text-sky-300">ADMIN_PASSCODE</code> inside Discord, or open your Render URL directly in Chrome/Safari to unlock with Google.
+                  </div>
+                )}
                 <p className="text-[11px] text-center text-slate-400">
                   Owner shortcut: verify with <span className="text-slate-200">{BOOTSTRAP_OWNER_EMAIL}</span> to unlock both Server &amp; Cloud controls.
                 </p>
@@ -1960,6 +2029,25 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         </label>
                       </div>
 
+                      {/* Admin-Only Special Token Grant */}
+                      <label className="block space-y-1 text-xs pt-1">
+                        <span className="text-fuchsia-300 font-semibold inline-flex items-center gap-1.5">
+                          <Crown className="w-3.5 h-3.5 text-fuchsia-400" aria-hidden="true" />
+                          Special Tokens (Admin Only · Opens Special Pack)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={50}
+                          value={grantSpecialTokens}
+                          onChange={(e) => setGrantSpecialTokens(e.target.value)}
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-fuchsia-400/35 font-mono tabular-nums text-white"
+                        />
+                        <p className="text-[10px] text-slate-400">
+                          Only admins can grant Special Tokens (0–50). Each token opens 1 Special Pack containing 1 Special Card.
+                        </p>
+                      </label>
+
                       {/* Optional Card Gift Picker */}
                       <div className="space-y-2 pt-2 border-t border-white/10">
                         <div className="flex items-center justify-between gap-2">
@@ -2057,9 +2145,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
                       <button
                         type="submit"
-                        className="min-h-[44px] w-full rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 cursor-pointer"
+                        disabled={grantSending}
+                        className="min-h-[44px] w-full rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       >
-                        Send to Player Mailbox
+                        {grantSending ? 'Sending Gift...' : 'Send to Player Mailbox'}
                       </button>
                       {!isCloudAdminVerified && (
                         <p className="text-[10px] text-amber-200/80">
@@ -2147,6 +2236,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     {[
                                       g.gold > 0 ? `+${g.gold}G` : '',
                                       g.shards > 0 ? `+${g.shards}S` : '',
+                                      (g.specialTokens ?? 0) > 0 ? `+${g.specialTokens}T` : '',
                                       giftedCard ? `${g.cardQty || 1}C` : '',
                                     ]
                                       .filter(Boolean)

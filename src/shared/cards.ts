@@ -167,6 +167,7 @@ export interface GameCard {
   imageUrl?: string;
   svgTheme?: string;
   relationship?: CardRelationship;
+  shortDescription?: string;
 }
 
 const ABILITY_TEMPLATES: {
@@ -839,7 +840,7 @@ export const LEGENDARY_COUPLE_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Cosmic.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Cosmic.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '218/219',
+    collectorNumber: '218/223',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/quincy_anime_boy_1797643751475.jpg',
     relationship: {
@@ -877,7 +878,7 @@ export const LEGENDARY_COUPLE_CARDS: GameCard[] = [
     weakness: ELEMENT_MATRIX.Crystal.weakAgainst[0],
     resistance: ELEMENT_MATRIX.Crystal.strongAgainst[0],
     retreatCost: 1,
-    collectorNumber: '219/219',
+    collectorNumber: '219/223',
     setName: 'Crownfall Legends',
     imageUrl: '/src/assets/images/sara_anime_girl_1797643750979.jpg',
     relationship: {
@@ -889,11 +890,180 @@ export const LEGENDARY_COUPLE_CARDS: GameCard[] = [
   },
 ];
 
+export const LEGENDARY_DARK_CARDS: GameCard[] = [
+  {
+    id: 'alpha-eclipse',
+    kind: 'Creature',
+    name: 'Alpha',
+    stage: 'Basic',
+    isEX: true,
+    hp: 340,
+    element: 'Blood',
+    rarity: 'Obsidian EX',
+    abilities: buildFiveAbilities(220, 'Blood', 1.75),
+    moves: [
+      {
+        name: 'Crimson Howl',
+        energyCost: ['Blood', 'Star'],
+        damage: 125,
+        description: 'Calls the eclipse pack and shreds enemy defenses.',
+      },
+      {
+        name: 'Eclipse Dominion',
+        energyCost: ['Blood', 'Shadow', 'Star'],
+        damage: 220,
+        damageSuffix: '+',
+        description: 'Reigns beneath the blood moon with unstoppable dark fury.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Blood.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Blood.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '220/223',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/alpha_sleek_crimson_1797672611550.jpg',
+    shortDescription: 'Silver-haired crimson blade sovereign beneath the blood crescent moon.',
+  },
+  {
+    id: 'rambo-obsidian',
+    kind: 'Creature',
+    name: 'Rambo',
+    stage: 'Basic',
+    isEX: true,
+    hp: 330,
+    element: 'Fire',
+    rarity: 'Obsidian EX',
+    abilities: buildFiveAbilities(221, 'Fire', 1.7),
+    moves: [
+      {
+        name: 'Ashen Breaker',
+        energyCost: ['Fire', 'Star'],
+        damage: 120,
+        description: 'Heavy volcanic strike that cracks fortified armor.',
+      },
+      {
+        name: 'Obsidian Cataclysm',
+        energyCost: ['Fire', 'Metal', 'Star'],
+        damage: 210,
+        damageSuffix: '+',
+        description: 'Ignites molten iron plating for relentless frontline damage.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Fire.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Fire.strongAgainst[0],
+    retreatCost: 2,
+    collectorNumber: '221/223',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/rambo_sleek_amber_1797672611982.jpg',
+    shortDescription: 'Fearless dark-storm brawler wrapped in blazing amber-gold lightning.',
+  },
+  {
+    id: 'zyon-stormblade',
+    kind: 'Creature',
+    name: 'Zyon',
+    stage: 'Basic',
+    isEX: true,
+    hp: 320,
+    element: 'Void',
+    rarity: 'Obsidian EX',
+    abilities: buildFiveAbilities(222, 'Void', 1.65),
+    moves: [
+      {
+        name: 'Volt Blink',
+        energyCost: ['Void', 'Star'],
+        damage: 115,
+        description: 'Vanishes into storm static and slashes from the blind spot.',
+      },
+      {
+        name: 'Void Arc Requiem',
+        energyCost: ['Void', 'Lightning', 'Star'],
+        damage: 205,
+        damageSuffix: '+',
+        description: 'Twin cyber-lightning blades tear straight through reality.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Void.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Void.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '222/223',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/zyon_dark_anime_1797672285690.jpg',
+    shortDescription: 'Silent storm-lit assassin wielding twin purple void blades.',
+  },
+  {
+    id: 'abii-phantom',
+    kind: 'Creature',
+    name: 'Abii',
+    stage: 'Basic',
+    isEX: true,
+    hp: 310,
+    element: 'Shadow',
+    rarity: 'Obsidian EX',
+    abilities: buildFiveAbilities(223, 'Shadow', 1.6),
+    moves: [
+      {
+        name: 'Phantom Shard',
+        energyCost: ['Shadow', 'Star'],
+        damage: 110,
+        description: 'Fires floating obsidian shards from deep forest mist.',
+      },
+      {
+        name: 'Emerald Eclipse',
+        energyCost: ['Shadow', 'Venom', 'Star'],
+        damage: 195,
+        damageSuffix: '+',
+        description: 'Weaves moonlit spirit wisps to drain and silence foes.',
+      },
+    ],
+    weakness: ELEMENT_MATRIX.Shadow.weakAgainst[0],
+    resistance: ELEMENT_MATRIX.Shadow.strongAgainst[0],
+    retreatCost: 1,
+    collectorNumber: '223/223',
+    setName: 'Crownfall Legends',
+    imageUrl: '/src/assets/images/abii_dark_anime_1797672286509.jpg',
+    shortDescription: 'Moonlit phantom mystic guarded by emerald spirit wisps.',
+  },
+];
+
 export const CARD_CATALOG: GameCard[] = [
   ...CORE_17_CARDS,
   ...EXPANSION_200_CARDS,
   ...LEGENDARY_COUPLE_CARDS,
+  ...LEGENDARY_DARK_CARDS,
 ];
+
+export const SPECIAL_CARD_IDS = [
+  'quincy-sovereign',
+  'sara-lumina',
+  'alpha-eclipse',
+  'rambo-obsidian',
+  'zyon-stormblade',
+  'abii-phantom',
+] as const;
+
+const SPECIAL_CARD_ID_SET = new Set<string>(SPECIAL_CARD_IDS);
+
+export function isSpecialCardId(cardId: string): boolean {
+  return SPECIAL_CARD_ID_SET.has(cardId);
+}
+
+export const SPECIAL_PACK_TOKEN_COST = 1;
+
+export interface SpecialPackDef {
+  id: 'special_pack';
+  name: string;
+  subtitle: string;
+  tokenCost: number;
+  cardIds: readonly string[];
+}
+
+export const SPECIAL_PACK_DEF: SpecialPackDef = {
+  id: 'special_pack',
+  name: 'Special Pack',
+  subtitle: 'Contains the 6 Crownfall Special Cards · Opens with Admin-granted Special Tokens · Exactly 1 Special Card per opening.',
+  tokenCost: SPECIAL_PACK_TOKEN_COST,
+  cardIds: SPECIAL_CARD_IDS,
+};
 
 export const CARD_BY_ID: Record<string, GameCard> = Object.fromEntries(
   CARD_CATALOG.map((card) => [card.id, card])
@@ -1191,20 +1361,32 @@ export function rollBoosterPack(
   const def = BOOSTER_PACKS.find((p) => p.id === packType) ?? BOOSTER_PACKS[0];
   const elSet = new Set<EnergyType>(def.elements);
 
-  const isEnabled = (c: GameCard) => !disabledIds || !disabledIds.has(c.id);
+  const isEnabledNonSpecial = (c: GameCard) =>
+    !isSpecialCardId(c.id) && (!disabledIds || !disabledIds.has(c.id));
   const pool = CARD_CATALOG.filter(
-    (c) => (elSet.has(c.element) || c.element === 'Star') && isEnabled(c)
+    (c) => (elSet.has(c.element) || c.element === 'Star') && isEnabledNonSpecial(c)
   );
   const commons = pool.filter((c) => c.rarity === 'Common');
   const rares = pool.filter((c) => c.rarity === 'Rare');
   const chase = pool.filter((c) => getRarityRank(c.rarity) >= 3);
 
-  const fallbackCommons = CARD_CATALOG.filter((c) => c.rarity === 'Common' && isEnabled(c));
-  const fallbackRares = CARD_CATALOG.filter((c) => c.rarity === 'Rare' && isEnabled(c));
-  const fallbackChase = CARD_CATALOG.filter((c) => getRarityRank(c.rarity) >= 3 && isEnabled(c));
+  const fallbackCommons = CARD_CATALOG.filter(
+    (c) => c.rarity === 'Common' && isEnabledNonSpecial(c)
+  );
+  const fallbackRares = CARD_CATALOG.filter(
+    (c) => c.rarity === 'Rare' && isEnabledNonSpecial(c)
+  );
+  const fallbackChase = CARD_CATALOG.filter(
+    (c) => getRarityRank(c.rarity) >= 3 && isEnabledNonSpecial(c)
+  );
 
   const pick = <T,>(arr: T[], fb: T[]): T => {
-    const src = arr.length > 0 ? arr : fb.length > 0 ? fb : CARD_CATALOG;
+    const src =
+      arr.length > 0
+        ? arr
+        : fb.length > 0
+          ? fb
+          : CARD_CATALOG.filter((c) => !isSpecialCardId(c.id));
     return src[Math.floor(Math.random() * src.length)] as T;
   };
 
@@ -1229,6 +1411,16 @@ export function rollBoosterPack(
   }
 
   return pulled;
+}
+
+/**
+ * Opens one Special Pack and guarantees strictly ONE Special Card from the 6 Special Cards.
+ */
+export function rollSpecialPack(disabledIds?: Set<string>): GameCard {
+  const allSpecial = SPECIAL_CARD_IDS.map((id) => CARD_BY_ID[id]).filter(Boolean);
+  const enabledSpecial = allSpecial.filter((c) => !disabledIds || !disabledIds.has(c.id));
+  const pool = enabledSpecial.length > 0 ? enabledSpecial : allSpecial;
+  return pool[Math.floor(Math.random() * pool.length)]!;
 }
 
 export interface QuestDef {

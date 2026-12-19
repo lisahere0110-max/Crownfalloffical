@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Mail, X, Coins, Gem, Gift, CheckCheck, Sparkles } from 'lucide-react';
+import { Mail, X, Coins, Gem, Gift, CheckCheck, Sparkles, Crown } from 'lucide-react';
 import { CARD_BY_ID } from '../shared/cards';
 import { type PlayerGrantRecord } from '../shared/moderation';
 import { EnergyBadge } from './TradingCard';
@@ -94,7 +94,7 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
               </div>
               <p className="text-sm font-semibold text-white">Your mailbox is empty</p>
               <p className="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">
-                Cards, Gold, and Shards sent by moderators to your Player UID or everyone will arrive here for you to claim.
+                Cards, Special Tokens, Gold, and Shards sent by moderators to your Player UID or everyone will arrive here for you to claim.
               </p>
             </div>
           ) : (
@@ -142,6 +142,12 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
                     {mail.shards > 0 && (
                       <span className="inline-flex items-center gap-1.5 text-sky-300 font-semibold">
                         <Gem className="w-3.5 h-3.5" aria-hidden="true" />+{mail.shards} Shards
+                      </span>
+                    )}
+                    {(mail.specialTokens ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1.5 text-fuchsia-300 font-semibold">
+                        <Crown className="w-3.5 h-3.5" aria-hidden="true" />+{mail.specialTokens}{' '}
+                        Special Token{(mail.specialTokens ?? 0) === 1 ? '' : 's'}
                       </span>
                     )}
                     {card && (

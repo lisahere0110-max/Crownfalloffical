@@ -56,6 +56,7 @@ export interface PlayerGrantRecord {
   targetName: string;
   gold: number;
   shards: number;
+  specialTokens?: number;
   cardId?: string;
   cardQty?: number;
   note: string;

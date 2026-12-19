@@ -282,6 +282,10 @@ export async function checkPlayerGrantsInFirestore(
             targetName: String(d.targetName || ''),
             gold: Number(d.gold || 0),
             shards: Number(d.shards || 0),
+            specialTokens:
+              typeof d.specialTokens === 'number' && d.specialTokens > 0
+                ? Math.floor(d.specialTokens)
+                : undefined,
             cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
             cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
             note: String(d.note || ''),
@@ -329,6 +333,10 @@ export function subscribePlayerGrants(
           targetName: String(d.targetName || ''),
           gold: Number(d.gold || 0),
           shards: Number(d.shards || 0),
+          specialTokens:
+            typeof d.specialTokens === 'number' && d.specialTokens > 0
+              ? Math.floor(d.specialTokens)
+              : undefined,
           cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
           cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
           note: String(d.note || ''),
@@ -484,7 +492,8 @@ export async function saveGrantToFirestore(
   shards: number,
   note: string,
   cardId = '',
-  cardQty = 0
+  cardQty = 0,
+  specialTokens = 0
 ): Promise<PlayerGrantRecord> {
   const { uid } = await requireCloudAdmin();
   const targetKey = normalizeGrantTargetKey(targetName);
@@ -493,6 +502,7 @@ export async function saveGrantToFirestore(
   const ref = doc(db, 'player_grants', grantId);
   const cleanCardId = cardId.trim().slice(0, 80);
   const cleanCardQty = cleanCardId ? Math.max(1, Math.min(10, Math.round(cardQty || 1))) : 0;
+  const cleanSpecialTokens = Math.max(0, Math.min(50, Math.round(specialTokens || 0)));
   const record: PlayerGrantRecord = {
     grantId,
     targetKey,
@@ -500,6 +510,7 @@ export async function saveGrantToFirestore(
       targetKey === 'all' ? 'ALL Players' : targetName.trim().slice(0, 40) || 'Player',
     gold: Math.max(0, Math.min(50000, Math.round(gold))),
     shards: Math.max(0, Math.min(50000, Math.round(shards))),
+    ...(cleanSpecialTokens > 0 ? { specialTokens: cleanSpecialTokens } : {}),
     cardId: cleanCardId || undefined,
     cardQty: cleanCardQty || undefined,
     note: note.trim().slice(0, 160),
@@ -513,6 +524,7 @@ export async function saveGrantToFirestore(
       targetName: record.targetName,
       gold: record.gold,
       shards: record.shards,
+      specialTokens: cleanSpecialTokens,
       cardId: cleanCardId,
       cardQty: cleanCardQty,
       note: record.note,
@@ -520,10 +532,10 @@ export async function saveGrantToFirestore(
       issuedBy: record.issuedBy,
       createdAt: serverTimestamp(),
     });
-    // Read back authoritative Firestore server timestamp so WS push & Firestore share one claimKey
+    // Read back authoritative Firestore server timestamp (bypass cache) so WS push & Firestore share one claimKey
     let serverCreatedAtMs: number | undefined;
     try {
-      const savedSnap = await getDoc(ref);
+      const savedSnap = await getDocFromServer(ref);
       const ts = savedSnap.data()?.createdAt;
       if (ts && typeof ts.toMillis === 'function') {
         serverCreatedAtMs = ts.toMillis();
@@ -608,6 +620,10 @@ export async function fetchAdminDashboardLists(): Promise<{
         targetName: String(d.targetName || ''),
         gold: Number(d.gold || 0),
         shards: Number(d.shards || 0),
+        specialTokens:
+          typeof d.specialTokens === 'number' && d.specialTokens > 0
+            ? Math.floor(d.specialTokens)
+            : undefined,
         cardId: typeof d.cardId === 'string' && d.cardId ? d.cardId : undefined,
         cardQty: typeof d.cardQty === 'number' && d.cardQty > 0 ? Math.floor(d.cardQty) : undefined,
         note: String(d.note || ''),

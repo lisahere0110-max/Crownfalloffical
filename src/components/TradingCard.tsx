@@ -34,10 +34,18 @@ import {
 import { type CardOverride, getEffectiveCardStats } from '../shared/moderation';
 import quincyArtUrl from '../assets/images/quincy_anime_boy_1797643751475.jpg';
 import saraArtUrl from '../assets/images/sara_anime_girl_1797643750979.jpg';
+import alphaArtUrl from '../assets/images/alpha_sleek_crimson_1797672611550.jpg';
+import ramboArtUrl from '../assets/images/rambo_sleek_amber_1797672611982.jpg';
+import zyonArtUrl from '../assets/images/zyon_dark_anime_1797672285690.jpg';
+import abiiArtUrl from '../assets/images/abii_dark_anime_1797672286509.jpg';
 
 const BUNDLED_CARD_ART: Record<string, string> = {
   'quincy-sovereign': quincyArtUrl,
   'sara-lumina': saraArtUrl,
+  'alpha-eclipse': alphaArtUrl,
+  'rambo-obsidian': ramboArtUrl,
+  'zyon-stormblade': zyonArtUrl,
+  'abii-phantom': abiiArtUrl,
 };
 
 interface TradingCardProps {
@@ -401,7 +409,7 @@ export const TradingCard: React.FC<TradingCardProps> = ({
                       referrerPolicy="no-referrer"
                       onError={() => setImgFailed(true)}
                       className={`w-full h-full object-cover ${
-                        card.relationship
+                        BUNDLED_CARD_ART[card.id] || card.relationship
                           ? 'scale-[1.03] object-top'
                           : card.stage === 'Basic'
                             ? 'scale-[1.06] object-center'
@@ -410,7 +418,7 @@ export const TradingCard: React.FC<TradingCardProps> = ({
                               : 'scale-[1.03] object-center'
                       }`}
                     />
-                    {card.element !== 'Star' && !card.relationship && (
+                    {card.element !== 'Star' && !BUNDLED_CARD_ART[card.id] && !card.relationship && (
                       <div
                         aria-hidden="true"
                         className={`pointer-events-none absolute inset-0 bg-gradient-to-tr ${
@@ -591,6 +599,12 @@ export const TradingCard: React.FC<TradingCardProps> = ({
                       aria-hidden="true"
                     />
                     <span className="truncate">{card.relationship.label}</span>
+                  </p>
+                )}
+
+                {!isCompact && !card.relationship && card.shortDescription && (
+                  <p className="mt-1.5 text-[9.5px] italic text-slate-300/90 leading-snug line-clamp-1">
+                    {card.shortDescription}
                   </p>
                 )}
 

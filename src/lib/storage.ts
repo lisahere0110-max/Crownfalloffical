@@ -18,6 +18,7 @@ export interface PlayerSave {
   playerName: string;
   gold: number;
   shards: number;
+  specialTokens: number;
   xp: number;
   pityCounter: number;
   wins: number;
@@ -44,6 +45,7 @@ export function loadPlayerSave(): PlayerSave {
     playerName: 'Duelist',
     gold: 400,
     shards: 100,
+    specialTokens: 0,
     xp: 0,
     pityCounter: 0,
     wins: 0,
@@ -132,6 +134,10 @@ export function loadPlayerSave(): PlayerSave {
           : defaults.playerName,
       gold: typeof parsed.gold === 'number' && parsed.gold >= 0 ? Math.floor(parsed.gold) : defaults.gold,
       shards: typeof parsed.shards === 'number' && parsed.shards >= 0 ? Math.floor(parsed.shards) : defaults.shards,
+      specialTokens:
+        typeof parsed.specialTokens === 'number' && parsed.specialTokens >= 0
+          ? Math.floor(parsed.specialTokens)
+          : 0,
       xp: typeof parsed.xp === 'number' && parsed.xp >= 0 ? Math.floor(parsed.xp) : 0,
       pityCounter:
         typeof parsed.pityCounter === 'number' && parsed.pityCounter >= 0

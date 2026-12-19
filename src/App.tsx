@@ -19,8 +19,15 @@ import {
   Gift,
   Mail,
   X,
+  Crown,
 } from 'lucide-react';
-import { CARD_BY_ID, CARD_CATALOG, GameCard, MAX_CARD_LEVEL } from './shared/cards';
+import {
+  CARD_BY_ID,
+  CARD_CATALOG,
+  GameCard,
+  MAX_CARD_LEVEL,
+  isSpecialCardId,
+} from './shared/cards';
 import {
   BanRecord,
   CardOverride,
@@ -138,6 +145,60 @@ export default function App() {
     )
   );
 
+  const GRANT_DEDUP_WINDOW_MS = 120_000;
+  const GRANT_SIGS_STORAGE_KEY = 'crownfall_recent_grant_sigs_v1';
+
+  const getGrantSignature = (g: PlayerGrantRecord): string => {
+    const goldVal = Math.max(0, Math.round(Number(g.gold) || 0));
+    const shardsVal = Math.max(0, Math.round(Number(g.shards) || 0));
+    const tokensVal = Math.max(0, Math.min(50, Math.round(Number(g.specialTokens) || 0)));
+    const cardId = g.cardId && CARD_BY_ID[g.cardId] ? g.cardId : '';
+    const cardQty = cardId ? Math.max(1, Math.min(10, Math.round(Number(g.cardQty) || 1))) : 0;
+    const note = (g.note || '').trim().toLowerCase();
+    return `${g.grantId}|${goldVal}|${shardsVal}|${tokensVal}|${cardId}|${cardQty}|${note}`;
+  };
+
+  const recentGrantSigsRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(GRANT_SIGS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      const now = Date.now();
+      const map = new Map<string, number>();
+      for (const [sig, ts] of Object.entries(parsed)) {
+        if (typeof ts === 'number' && Math.abs(now - ts) <= GRANT_DEDUP_WINDOW_MS * 2) {
+          map.set(sig, ts);
+        }
+      }
+      recentGrantSigsRef.current = map;
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const recordGrantSignature = useCallback((grant: PlayerGrantRecord) => {
+    const sig = getGrantSignature(grant);
+    const ts =
+      typeof grant.createdAtMs === 'number' && grant.createdAtMs > 0
+        ? grant.createdAtMs
+        : Date.now();
+    recentGrantSigsRef.current.set(sig, ts);
+    try {
+      const now = Date.now();
+      const obj: Record<string, number> = {};
+      for (const [k, v] of recentGrantSigsRef.current.entries()) {
+        if (Math.abs(now - v) <= GRANT_DEDUP_WINDOW_MS * 2) {
+          obj[k] = v;
+        }
+      }
+      window.localStorage.setItem(GRANT_SIGS_STORAGE_KEY, JSON.stringify(obj));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   useEffect(() => {
     soundFx.enabled = save.soundOn;
     savePlayerData(save);
@@ -163,65 +224,99 @@ export default function App() {
     initDiscordActivity().then(setDiscordEnv);
   }, []);
 
-  const claimGrantsIfNew = useCallback((grants: PlayerGrantRecord[]) => {
-    if (!grants || grants.length === 0) return;
+  const claimGrantsIfNew = useCallback(
+    (grants: PlayerGrantRecord[]) => {
+      if (!grants || grants.length === 0) return;
 
-    const freshMail: PlayerGrantRecord[] = [];
-    for (const g of grants) {
-      if (!g.active) continue;
-      const claimKey = g.createdAtMs ? `${g.grantId}:${g.createdAtMs}` : g.grantId;
-      if (claimedKeysRef.current.has(claimKey) || mailboxKeysRef.current.has(claimKey)) {
-        continue;
+      const freshMail: PlayerGrantRecord[] = [];
+      for (const g of grants) {
+        if (!g.active) continue;
+        const claimKey = g.createdAtMs ? `${g.grantId}:${g.createdAtMs}` : g.grantId;
+        if (claimedKeysRef.current.has(claimKey) || mailboxKeysRef.current.has(claimKey)) {
+          continue;
+        }
+
+        const goldVal = Math.max(0, Math.round(Number(g.gold) || 0));
+        const shardsVal = Math.max(0, Math.round(Number(g.shards) || 0));
+        const specialTokensVal = Math.max(
+          0,
+          Math.min(50, Math.round(Number(g.specialTokens) || 0))
+        );
+        const validCardId = g.cardId && CARD_BY_ID[g.cardId] ? g.cardId : undefined;
+        const validCardQty = validCardId
+          ? Math.max(1, Math.min(10, Math.round(Number(g.cardQty) || 1)))
+          : undefined;
+        if (goldVal === 0 && shardsVal === 0 && specialTokensVal === 0 && !validCardId) continue;
+
+        const normalizedGrant: PlayerGrantRecord = {
+          ...g,
+          gold: goldVal,
+          shards: shardsVal,
+          specialTokens: specialTokensVal > 0 ? specialTokensVal : undefined,
+          cardId: validCardId,
+          cardQty: validCardQty,
+        };
+
+        // Deduplicate dual WebSocket + Firestore deliveries that carry the same gift payload
+        // within a short window even if their timestamps differ by a few milliseconds.
+        const sig = getGrantSignature(normalizedGrant);
+        const incomingTs =
+          typeof normalizedGrant.createdAtMs === 'number' && normalizedGrant.createdAtMs > 0
+            ? normalizedGrant.createdAtMs
+            : Date.now();
+        const lastSeenTs = recentGrantSigsRef.current.get(sig);
+        if (
+          typeof lastSeenTs === 'number' &&
+          Math.abs(incomingTs - lastSeenTs) <= GRANT_DEDUP_WINDOW_MS
+        ) {
+          // Mark this secondary timestamp as seen too so future polls stay silent
+          claimedKeysRef.current.add(claimKey);
+          continue;
+        }
+
+        mailboxKeysRef.current.add(claimKey);
+        recordGrantSignature(normalizedGrant);
+        freshMail.push(normalizedGrant);
       }
-      const goldVal = Math.max(0, Math.round(Number(g.gold) || 0));
-      const shardsVal = Math.max(0, Math.round(Number(g.shards) || 0));
-      const validCardId = g.cardId && CARD_BY_ID[g.cardId] ? g.cardId : undefined;
-      const validCardQty = validCardId
-        ? Math.max(1, Math.min(10, Math.round(Number(g.cardQty) || 1)))
-        : undefined;
-      if (goldVal === 0 && shardsVal === 0 && !validCardId) continue;
 
-      mailboxKeysRef.current.add(claimKey);
-      freshMail.push({
-        ...g,
-        gold: goldVal,
-        shards: shardsVal,
-        cardId: validCardId,
-        cardQty: validCardQty,
-      });
-    }
+      if (freshMail.length === 0) return;
 
-    if (freshMail.length === 0) return;
-
-    soundFx.playRareReveal();
-    const first = freshMail[0];
-    setToastNotice(
-      freshMail.length === 1
-        ? `New Mail (${first.note || 'Moderator Gift'})! Open your Mailbox to claim.`
-        : `${freshMail.length} new gifts arrived! Open your Mailbox to claim.`
-    );
-    setSave((prev) => {
-      const existingKeys = new Set(
-        prev.mailbox.map((m) => (m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId))
+      soundFx.playRareReveal();
+      const first = freshMail[0];
+      setToastNotice(
+        freshMail.length === 1
+          ? `New Mail (${first.note || 'Moderator Gift'})! Open your Mailbox to claim.`
+          : `${freshMail.length} new gifts arrived! Open your Mailbox to claim.`
       );
-      const uniqueAdd = freshMail.filter((m) => {
-        const k = m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId;
-        return !existingKeys.has(k);
+      setSave((prev) => {
+        const existingKeys = new Set(
+          prev.mailbox.map((m) => (m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId))
+        );
+        const existingSigs = new Set(prev.mailbox.map((m) => getGrantSignature(m)));
+        const uniqueAdd = freshMail.filter((m) => {
+          const k = m.createdAtMs ? `${m.grantId}:${m.createdAtMs}` : m.grantId;
+          const sig = getGrantSignature(m);
+          return !existingKeys.has(k) && !existingSigs.has(sig);
+        });
+        if (uniqueAdd.length === 0) return prev;
+        return {
+          ...prev,
+          mailbox: [...uniqueAdd, ...prev.mailbox].slice(0, 50),
+        };
       });
-      if (uniqueAdd.length === 0) return prev;
-      return {
-        ...prev,
-        mailbox: [...uniqueAdd, ...prev.mailbox].slice(0, 50),
-      };
-    });
-  }, []);
+    },
+    [recordGrantSignature]
+  );
 
   const handleClaimMailOne = (grant: PlayerGrantRecord) => {
     const claimKey = grant.createdAtMs ? `${grant.grantId}:${grant.createdAtMs}` : grant.grantId;
     claimedKeysRef.current.add(claimKey);
+    recordGrantSignature(grant);
     soundFx.playVictory();
     const card = grant.cardId ? CARD_BY_ID[grant.cardId] : undefined;
     const cardQty = card ? Math.max(1, grant.cardQty || 1) : 0;
+
+    const tokenGain = Math.max(0, Math.round(grant.specialTokens || 0));
 
     setSave((prev) => {
       const nextCollection = { ...prev.collection };
@@ -232,6 +327,7 @@ export default function App() {
         ...prev,
         gold: prev.gold + Math.max(0, Math.round(grant.gold || 0)),
         shards: prev.shards + Math.max(0, Math.round(grant.shards || 0)),
+        specialTokens: prev.specialTokens + tokenGain,
         collection: nextCollection,
         claimedGrants: [...new Set([...prev.claimedGrants, claimKey])],
         mailbox: prev.mailbox.filter((m) => {
@@ -244,6 +340,8 @@ export default function App() {
     const parts: string[] = [];
     if (grant.gold > 0) parts.push(`+${grant.gold} Gold`);
     if (grant.shards > 0) parts.push(`+${grant.shards} Shards`);
+    if (tokenGain > 0)
+      parts.push(`+${tokenGain} Special Token${tokenGain === 1 ? '' : 's'}`);
     if (card) parts.push(`+${cardQty}× ${card.name}`);
     setToastNotice(`Claimed ${parts.join(', ')}!`);
   };
@@ -253,15 +351,18 @@ export default function App() {
     soundFx.playVictory();
     let totalGold = 0;
     let totalShards = 0;
+    let totalTokens = 0;
     let totalCards = 0;
     const addedKeys: string[] = [];
 
     for (const grant of save.mailbox) {
       const claimKey = grant.createdAtMs ? `${grant.grantId}:${grant.createdAtMs}` : grant.grantId;
       claimedKeysRef.current.add(claimKey);
+      recordGrantSignature(grant);
       addedKeys.push(claimKey);
       totalGold += Math.max(0, Math.round(grant.gold || 0));
       totalShards += Math.max(0, Math.round(grant.shards || 0));
+      totalTokens += Math.max(0, Math.round(grant.specialTokens || 0));
       if (grant.cardId && CARD_BY_ID[grant.cardId]) {
         totalCards += Math.max(1, grant.cardQty || 1);
       }
@@ -279,6 +380,7 @@ export default function App() {
         ...prev,
         gold: prev.gold + totalGold,
         shards: prev.shards + totalShards,
+        specialTokens: prev.specialTokens + totalTokens,
         collection: nextCollection,
         claimedGrants: [...new Set([...prev.claimedGrants, ...addedKeys])],
         mailbox: [],
@@ -288,6 +390,8 @@ export default function App() {
     const parts: string[] = [];
     if (totalGold > 0) parts.push(`+${totalGold} Gold`);
     if (totalShards > 0) parts.push(`+${totalShards} Shards`);
+    if (totalTokens > 0)
+      parts.push(`+${totalTokens} Special Token${totalTokens === 1 ? '' : 's'}`);
     if (totalCards > 0) parts.push(`+${totalCards} card${totalCards === 1 ? '' : 's'}`);
     setToastNotice(`Claimed all mail: ${parts.join(', ')}!`);
   };
@@ -502,6 +606,23 @@ export default function App() {
     });
   };
 
+  const handleSpecialPackOpened = (card: GameCard, tokenCost: number, bonusShards: number) => {
+    setSave((prev) => {
+      if (prev.specialTokens < tokenCost) return prev;
+      return {
+        ...prev,
+        specialTokens: prev.specialTokens - tokenCost,
+        shards: prev.shards + bonusShards,
+        xp: prev.xp + 30,
+        packsOpened: prev.packsOpened + 1,
+        collection: {
+          ...prev.collection,
+          [card.id]: (prev.collection[card.id] ?? 0) + 1,
+        },
+      };
+    });
+  };
+
   const handleMatchFinished = (won: boolean, rewardGold: number, challengerId?: string) => {
     setSave((prev) => ({
       ...prev,
@@ -545,6 +666,7 @@ export default function App() {
   };
 
   const handleCraftCard = (cardId: string, cost: number) => {
+    if (isSpecialCardId(cardId)) return;
     setSave((prev) => {
       if (prev.shards < cost) return prev;
       return {
@@ -783,6 +905,18 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setActiveTab('packs')}
+              className={`${
+                save.specialTokens > 0 ? 'inline-flex' : 'hidden sm:inline-flex'
+              } min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#1C162F] border border-fuchsia-400/35 text-fuchsia-300 font-mono tabular-nums text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer`}
+              title="Special Tokens (Admin-granted currency for Special Pack)"
+            >
+              <Crown className="w-3.5 h-3.5 text-fuchsia-400" aria-hidden="true" />
+              <span>{save.specialTokens}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('binder')}
               className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl bg-[#151C2A] border border-sky-400/30 text-sky-300 font-mono tabular-nums text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               title="Crown Shards for Crafting"
@@ -967,12 +1101,14 @@ export default function App() {
             {activeTab === 'packs' && (
               <PackOpener
                 gold={save.gold}
+                specialTokens={save.specialTokens}
                 pityCounter={save.pityCounter}
                 collection={save.collection}
                 gameConfig={gameConfig}
                 cardOverrides={cardOverrides}
                 packOverrides={packOverrides}
                 onPackOpened={handlePackOpened}
+                onSpecialPackOpened={handleSpecialPackOpened}
                 onClaimBonusGold={handleClaimBonusGold}
                 onGoToBattle={() => setActiveTab('battle')}
               />
