@@ -125,27 +125,92 @@ export const SupportHubModal: React.FC<SupportHubModalProps> = ({
       subType: finalSubType,
     };
 
-    try {
-      const [fsRes, apiRes] = await Promise.allSettled([
-        submitModerationTicketToFirestore(payload),
-        fetch('/api/tickets/submit', {
+    const postToUrl = async (url: string): Promise<void> => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
-        }).then(async (r) => {
-          if (!r.ok) {
-            const d = await r.json().catch(() => ({}));
-            throw new Error(d.error || 'Server rejected submission.');
-          }
-          return r.json();
-        }),
-      ]);
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          const err = new Error(data.error || `Server error (${res.status})`);
+          (err as Error & { status?: number }).status = res.status;
+          throw err;
+        }
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
 
-      const ok = fsRes.status === 'fulfilled' || apiRes.status === 'fulfilled';
-      if (!ok) {
+    const submitViaServer = async (): Promise<void> => {
+      try {
+        await postToUrl('/api/tickets/submit');
+      } catch (firstErr) {
+        const status = (firstErr as Error & { status?: number })?.status;
+        if (status && status >= 400 && status < 500 && status !== 404) {
+          throw firstErr;
+        }
+        await postToUrl('/.proxy/api/tickets/submit');
+      }
+    };
+
+    const submitViaFirestoreWithTimeout = (): Promise<void> =>
+      new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = window.setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            reject(new Error('Cloud direct sync timed out inside Discord.'));
+          }
+        }, 2500);
+
+        submitModerationTicketToFirestore(payload)
+          .then(() => {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(timer);
+              resolve();
+            }
+          })
+          .catch((err) => {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(timer);
+              reject(err);
+            }
+          });
+      });
+
+    try {
+      const serverPromise = submitViaServer();
+      const fsPromise = submitViaFirestoreWithTimeout();
+
+      // Prevent unhandled rejection noise if the secondary channel settles late
+      fsPromise.catch(() => {});
+
+      let delivered = false;
+      let serverError: unknown = null;
+      try {
+        await serverPromise;
+        delivered = true;
+      } catch (err) {
+        serverError = err;
+        try {
+          await fsPromise;
+          delivered = true;
+        } catch {
+          // Both channels failed
+        }
+      }
+
+      if (!delivered) {
         const reason =
-          apiRes.status === 'rejected' && apiRes.reason instanceof Error
-            ? apiRes.reason.message
+          serverError instanceof Error && serverError.name !== 'AbortError'
+            ? serverError.message
             : 'Could not send your message right now. Please try again.';
         setError(reason);
         return;
@@ -156,6 +221,8 @@ export const SupportHubModal: React.FC<SupportHubModalProps> = ({
       setSubject('');
       setMessage('');
       setTargetPlayer('');
+    } catch {
+      setError('Could not send your message right now. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -196,8 +263,8 @@ export const SupportHubModal: React.FC<SupportHubModalProps> = ({
           </button>
         </div>
 
-        {/* 4 Category Tabs */}
-        <div className="px-4 pt-3 border-b border-[var(--cf-border)] bg-[var(--cf-surface-deep)] flex items-center gap-1.5 overflow-x-auto">
+        {/* 4 Category Tabs (Fixed Grid — no horizontal scrolling) */}
+        <div className="px-3 sm:px-4 py-2.5 border-b border-[var(--cf-border)] bg-[var(--cf-surface-deep)] grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {(
             [
               { id: 'bug_report', label: 'Bug Report', icon: Bug },
@@ -213,21 +280,21 @@ export const SupportHubModal: React.FC<SupportHubModalProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => switchTab(item.id)}
-                className={`min-h-[40px] px-3 rounded-t-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap border transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[var(--cf-surface)] text-amber-300 border-amber-400'
-                    : 'text-slate-400 border-transparent hover:text-white'
+                    ? 'bg-[var(--cf-surface)] text-amber-300 border-amber-400/60'
+                    : 'bg-transparent text-slate-400 border-transparent hover:text-white hover:bg-white/5'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{item.label}</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
         </div>
 
         {/* Form Body */}
-        <div className="p-5 overflow-y-auto flex-1 space-y-4">
+        <div className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden flex-1 space-y-4">
           {sentTicketId ? (
             <div className="py-6 text-center space-y-3">
               <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" aria-hidden="true" />

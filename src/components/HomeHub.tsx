@@ -336,22 +336,24 @@ export const HomeHub: React.FC<HomeHubProps> = ({
     : undefined;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
+    <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-10 space-y-8 overflow-x-clip">
       {/* Main Game Hero: Ace / Showcase Card + Play Hub */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* Left: Featured Showcase or Deck Ace Card */}
-        <div className="lg:col-span-5 flex flex-col items-center">
-          <TradingCard
-            card={heroCard}
-            level={heroLevel}
-            size="lg"
-            isFlipped={aceFlipped}
-            interactiveTilt={true}
-            autoShimmer={true}
-            onClick={() => setAceFlipped((p) => !p)}
-            badgeText={showcaseCard ? 'SHOWCASE' : 'DECK ACE'}
-          />
-          <p className="mt-3 text-xs text-slate-400">
+        <div className="lg:col-span-5 min-w-0 flex flex-col items-center">
+          <div className="w-full max-w-[290px] sm:max-w-[330px]">
+            <TradingCard
+              card={heroCard}
+              level={heroLevel}
+              size="lg"
+              isFlipped={aceFlipped}
+              interactiveTilt={true}
+              autoShimmer={true}
+              onClick={() => setAceFlipped((p) => !p)}
+              badgeText={showcaseCard ? 'SHOWCASE' : 'DECK ACE'}
+            />
+          </div>
+          <p className="mt-3 text-xs text-slate-400 text-center">
             {showcaseCard ? 'Pinned Showcase Card' : 'Active Deck Ace'}{' '}
             <span aria-hidden="true">·</span> Drag to tilt foil{' '}
             <span aria-hidden="true">·</span> Tap to flip
@@ -359,7 +361,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
         </div>
 
         {/* Right: Player Hub & Primary Actions */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-7 min-w-0 space-y-6">
           <div>
             <p className="text-xs font-semibold text-amber-400 flex flex-wrap items-center gap-1.5">
               {save.isPremium && (
@@ -579,24 +581,26 @@ export const HomeHub: React.FC<HomeHubProps> = ({
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             {/* Reward Card Preview */}
-            <div className="lg:col-span-5 flex flex-col items-center">
-              <TradingCard
-                card={santaCard}
-                level={save.cardLevels[santaCard.id] ?? 1}
-                size="md"
-                isFlipped={santaFlipped}
-                interactiveTilt={true}
-                autoShimmer={true}
-                onClick={() => setSantaFlipped((p) => !p)}
-                badgeText={eventProgress.claimed ? 'UNLOCKED' : 'EVENT REWARD'}
-              />
+            <div className="lg:col-span-5 min-w-0 flex flex-col items-center">
+              <div className="w-full max-w-[240px] sm:max-w-[260px]">
+                <TradingCard
+                  card={santaCard}
+                  level={save.cardLevels[santaCard.id] ?? 1}
+                  size="md"
+                  isFlipped={santaFlipped}
+                  interactiveTilt={true}
+                  autoShimmer={true}
+                  onClick={() => setSantaFlipped((p) => !p)}
+                  badgeText={eventProgress.claimed ? 'UNLOCKED' : 'EVENT REWARD'}
+                />
+              </div>
               <p className="mt-2.5 text-[11px] text-slate-400 text-center">
                 Tap card to flip · Exclusive event reward (not in packs)
               </p>
             </div>
 
             {/* Event Details, Rewards & Task Progress */}
-            <div className="lg:col-span-7 space-y-4">
+            <div className="lg:col-span-7 min-w-0 space-y-4">
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                 Complete all 3 holiday tasks before <strong className="text-white">January 1, 2027</strong> to
                 claim the exclusive <strong className="text-amber-300">Santa Claus</strong> Gold Hyper Rare card
@@ -725,19 +729,19 @@ export const HomeHub: React.FC<HomeHubProps> = ({
         return (
           <section
             aria-label="Featured Crownfall Legends"
-            className={`rounded-2xl bg-[var(--cf-surface)] border ${activeMeta.borderClass} p-5 sm:p-6 space-y-5 transition-colors duration-300`}
+            className={`rounded-2xl bg-[var(--cf-surface)] border ${activeMeta.borderClass} p-4 sm:p-6 space-y-5 transition-colors duration-300 overflow-hidden`}
           >
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <p className={`text-xs font-semibold ${activeMeta.eyebrowClass} inline-flex items-center gap-1.5`}>
                   {activeMeta.isCouple ? (
-                    <Heart className="w-3.5 h-3.5 fill-pink-400 text-pink-400" aria-hidden="true" />
+                    <Heart className="w-3.5 h-3.5 fill-pink-400 text-pink-400 shrink-0" aria-hidden="true" />
                   ) : activeMeta.isCute ? (
-                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   ) : (
-                    <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   )}
-                  <span>{activeMeta.eyebrow}</span>
+                  <span className="truncate">{activeMeta.eyebrow}</span>
                 </p>
                 <h2
                   style={{ fontFamily: 'var(--font-display)' }}
@@ -753,7 +757,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
               {/* Single Swipeable Card Viewport */}
-              <div className="lg:col-span-6 flex flex-col items-center gap-3">
+              <div className="lg:col-span-6 min-w-0 flex flex-col items-center gap-3">
                 <div
                   onPointerDown={(e) => handleLegendSwipeStart(e.clientX, e.clientY)}
                   onPointerUp={(e) => handleLegendSwipeEnd(e.clientX, e.clientY)}
@@ -767,7 +771,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
                     if (t) handleLegendSwipeEnd(t.clientX, t.clientY);
                   }}
                   onTouchCancel={handleLegendSwipeCancel}
-                  className="w-full max-w-[330px] touch-pan-y select-none"
+                  className="w-full max-w-[290px] sm:max-w-[330px] touch-pan-y select-none"
                 >
                   <TradingCard
                     key={activeLegendCard.id}
@@ -799,7 +803,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
               </div>
 
               {/* Active Card Details & Story */}
-              <div className="lg:col-span-6 space-y-4">
+              <div className="lg:col-span-6 min-w-0 space-y-4">
                 <div className="space-y-1.5">
                   <p className={`text-xs font-mono tabular-nums font-semibold ${activeMeta.statClass}`}>
                     {activePowerLabel}
@@ -853,7 +857,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
 
       {/* Interactive 20-Element Matrix + 3-Step Format */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 border-t border-[var(--cf-border)]">
-        <div className="lg:col-span-6 rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 space-y-4">
+        <div className="lg:col-span-6 min-w-0 rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 space-y-4">
           <h2
             style={{ fontFamily: 'var(--font-display)' }}
             className="text-lg font-bold text-white"
@@ -894,7 +898,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
         </div>
 
         {/* Interactive 20-Element Matrix Explorer */}
-        <div className="lg:col-span-6 rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 space-y-3">
+        <div className="lg:col-span-6 min-w-0 rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2
               style={{ fontFamily: 'var(--font-display)' }}

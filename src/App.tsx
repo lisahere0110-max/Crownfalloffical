@@ -1038,11 +1038,11 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--cf-bg)] text-slate-100 flex flex-col relative">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[var(--cf-bg)] text-slate-100 flex flex-col relative">
       {christmasActive && <ChristmasBackdrop />}
       {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[var(--cf-border)] bg-[var(--cf-bg-glass)] backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
+      <header className="sticky top-0 z-30 w-full border-b border-[var(--cf-border)] bg-[var(--cf-bg-glass)] backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-2.5 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-6 min-w-0">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
@@ -1095,14 +1095,14 @@ export default function App() {
           </nav>
 
           {/* Right Currencies & Quick Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('packs')}
-              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[var(--cf-surface)] border border-amber-400/35 text-amber-300 font-mono tabular-nums text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl bg-[var(--cf-surface)] border border-amber-400/35 text-amber-300 font-mono tabular-nums text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               title="Gold Treasury"
             >
-              <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
               <span>{save.gold}</span>
             </button>
 
@@ -1111,10 +1111,10 @@ export default function App() {
               onClick={() => setActiveTab('packs')}
               className={`${
                 save.specialTokens > 0 ? 'inline-flex' : 'hidden sm:inline-flex'
-              } min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#1C162F] border border-fuchsia-400/35 text-fuchsia-300 font-mono tabular-nums text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer`}
+              } min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl bg-[#1C162F] border border-fuchsia-400/35 text-fuchsia-300 font-mono tabular-nums text-[11px] sm:text-xs font-bold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer`}
               title="Special Tokens (Admin-granted currency for Special Pack)"
             >
-              <Crown className="w-3.5 h-3.5 text-fuchsia-400" aria-hidden="true" />
+              <Crown className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" aria-hidden="true" />
               <span>{save.specialTokens}</span>
             </button>
 
@@ -1132,10 +1132,10 @@ export default function App() {
               type="button"
               onClick={() => setMailboxOpen(true)}
               aria-label={`Open Mailbox${save.mailbox.length > 0 ? ` (${save.mailbox.length} unclaimed)` : ''}`}
-              className="relative min-h-[38px] min-w-[38px] px-2 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 hover:text-amber-300 hover:border-amber-400/40 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              className="relative min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] px-1.5 sm:px-2 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 hover:text-amber-300 hover:border-amber-400/40 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
               title="Mailbox"
             >
-              <Mail className="w-4 h-4" aria-hidden="true" />
+              <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
               {save.mailbox.length > 0 && (
                 <span className="font-mono tabular-nums text-[11px] font-bold text-amber-300">
                   {save.mailbox.length}
@@ -1147,7 +1147,7 @@ export default function App() {
               type="button"
               onClick={() => setProfileOpen(true)}
               aria-label="Open Duelist Profile"
-              className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`min-h-[34px] min-w-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 save.isPremium
                   ? 'bg-gradient-to-r from-amber-500/20 to-fuchsia-500/20 border-amber-400/50 text-amber-200 hover:border-amber-300'
                   : 'bg-[var(--cf-surface)] border-[var(--cf-border)] text-slate-200 hover:text-amber-300 hover:border-amber-400/40'
@@ -1155,9 +1155,9 @@ export default function App() {
               title={save.isPremium ? 'Premium Duelist Profile' : 'Duelist Profile'}
             >
               {save.isPremium ? (
-                <Crown className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
               ) : (
-                <UserIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                <UserIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               )}
               <span className="hidden sm:inline">Profile</span>
             </button>
@@ -1166,7 +1166,7 @@ export default function App() {
               type="button"
               onClick={handleToggleSound}
               aria-label={save.soundOn ? 'Mute sound effects' : 'Enable sound effects'}
-              className="min-h-[38px] min-w-[38px] rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
+              className="min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 hover:text-white inline-flex items-center justify-center cursor-pointer"
             >
               {save.soundOn ? (
                 <Volume2 className="w-4 h-4" aria-hidden="true" />
@@ -1179,9 +1179,11 @@ export default function App() {
               type="button"
               onClick={() => setGuideOpen(true)}
               aria-label="Discord Launch Guide"
-              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/30 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className={`${
+                discordEnv.inDiscord ? 'hidden sm:inline-flex' : 'inline-flex'
+              } min-h-[34px] min-w-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 text-xs font-semibold hover:bg-indigo-500/30 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer`}
             >
-              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+              <Smartphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Discord</span>
             </button>
           </div>
@@ -1256,7 +1258,7 @@ export default function App() {
       )}
 
       {/* Main Content OR Suspension / Maintenance Lock */}
-      <main className="relative z-10 flex-1 pb-24 md:pb-8 flex flex-col">
+      <main className="relative z-10 flex-1 w-full min-w-0 pb-20 md:pb-8 flex flex-col">
         {isBanned && !adminToken ? (
           <div className="max-w-lg mx-auto my-auto px-4 py-14 text-center space-y-4">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center text-rose-300">
@@ -1303,7 +1305,7 @@ export default function App() {
             </p>
           </div>
         ) : (
-          <div className="flex-1">
+          <div className="flex-1 w-full min-w-0">
             {activeTab === 'home' && (
               <HomeHub
                 save={save}
@@ -1437,7 +1439,7 @@ export default function App() {
       {/* Mobile Bottom 6-Tab Thumb Navigation */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--cf-border)] bg-[var(--cf-bg-nav)] backdrop-blur-md grid grid-cols-6 h-16"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 w-full max-w-full overflow-hidden border-t border-[var(--cf-border)] bg-[var(--cf-bg-nav)] backdrop-blur-md grid grid-cols-6 h-16"
       >
         <button
           type="button"

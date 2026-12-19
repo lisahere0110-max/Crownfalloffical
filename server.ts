@@ -96,23 +96,98 @@ const BOOTSTRAP_OWNER_EMAIL = 'lisahere0110@gmail.com';
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
-function loadFirebaseProjectId(): string {
+interface FirebaseRuntimeConfig {
+  projectId: string;
+  firestoreDatabaseId: string;
+  apiKey: string;
+}
+
+function loadFirebaseRuntimeConfig(): FirebaseRuntimeConfig {
   try {
     const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     if (fs.existsSync(cfgPath)) {
-      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
-      if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
-        return parsed.projectId.trim();
-      }
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+        projectId?: string;
+        firestoreDatabaseId?: string;
+        apiKey?: string;
+      };
+      return {
+        projectId:
+          typeof parsed.projectId === 'string' && parsed.projectId.trim()
+            ? parsed.projectId.trim()
+            : (process.env.FIREBASE_PROJECT_ID || '').trim(),
+        firestoreDatabaseId:
+          typeof parsed.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()
+            ? parsed.firestoreDatabaseId.trim()
+            : '(default)',
+        apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
+      };
     }
   } catch {
     // Fallback to env var below
   }
-  return (process.env.FIREBASE_PROJECT_ID || '').trim();
+  return {
+    projectId: (process.env.FIREBASE_PROJECT_ID || '').trim(),
+    firestoreDatabaseId: '(default)',
+    apiKey: '',
+  };
 }
 
-const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+const FIREBASE_CFG = loadFirebaseRuntimeConfig();
+const FIREBASE_PROJECT_ID = FIREBASE_CFG.projectId;
 let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function mirrorTicketToFirestoreRest(record: ModerationTicketRecord): Promise<boolean> {
+  if (!FIREBASE_CFG.projectId || !FIREBASE_CFG.apiKey) return false;
+  const dbId = FIREBASE_CFG.firestoreDatabaseId || '(default)';
+  const docName = `projects/${FIREBASE_CFG.projectId}/databases/${dbId}/documents/moderation_tickets/${record.ticketId}`;
+  const fields: Record<string, { stringValue: string }> = {
+    ticketId: { stringValue: record.ticketId },
+    category: { stringValue: record.category },
+    status: { stringValue: 'open' },
+    subject: { stringValue: record.subject },
+    message: { stringValue: record.message },
+    senderName: { stringValue: record.senderName },
+    senderUid: { stringValue: record.senderUid },
+  };
+  if (record.discordUserId) fields.discordUserId = { stringValue: record.discordUserId };
+  if (record.contact) fields.contact = { stringValue: record.contact };
+  if (record.targetPlayer) fields.targetPlayer = { stringValue: record.targetPlayer };
+  if (record.subType) fields.subType = { stringValue: record.subType };
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_CFG.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents:commit?key=${encodeURIComponent(
+    FIREBASE_CFG.apiKey
+  )}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        writes: [
+          {
+            update: { name: docName, fields },
+            currentDocument: { exists: false },
+            updateTransforms: [
+              { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+              { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+            ],
+          },
+        ],
+      }),
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const rooms = new Map<string, RoomState>();
 const sessions = new Map<WebSocket, ClientSession>();
@@ -867,6 +942,14 @@ function handleBattleAction(room: RoomState, playerId: string, action: Record<st
 async function startServer() {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    if (req.url === '/.proxy') {
+      req.url = '/';
+    } else if (req.url.startsWith('/.proxy/')) {
+      req.url = req.url.slice('/.proxy'.length);
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, activeRooms: rooms.size });
@@ -1208,7 +1291,7 @@ async function startServer() {
   });
 
   // === PUBLIC SUPPORT / REPORTS / APPEALS / PREMIUM CONSOLE INQUIRIES ===
-  app.post('/api/tickets/submit', (req, res) => {
+  app.post('/api/tickets/submit', async (req, res) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
     const bucket = ticketSubmitAttempts.get(ip);
@@ -1286,7 +1369,8 @@ async function startServer() {
     };
     serverTickets.set(ticketId, record);
 
-    res.json({ ok: true, ticketId, createdAtMs: now });
+    const cloudMirrored = await mirrorTicketToFirestoreRest(record);
+    res.json({ ok: true, ticketId, createdAtMs: now, cloudMirrored });
   });
 
   app.get('/api/admin/tickets', requireAdminAuth, (_req, res) => {

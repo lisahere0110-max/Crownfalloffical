@@ -1009,7 +1009,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   // === LOBBY SCREEN ===
   if (mode === 'LOBBY' || !roomView) {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-6 overflow-x-clip">
         <div>
           <p className="text-xs font-semibold text-amber-400">
             Quick Clash Arena <span aria-hidden="true">·</span> 20 Elements · Lv. 1–5 Upgrades
@@ -1205,7 +1205,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const lookupMeta = ELEMENT_MATRIX[lookupEl];
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 space-y-2.5 pb-24 md:pb-8">
+    <div className="max-w-4xl w-full mx-auto px-2.5 sm:px-6 py-3 space-y-2.5 pb-20 md:pb-8 overflow-x-clip">
       {/* Opponent Leader Bar + Weather + Exit */}
       <div className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-3 flex items-center justify-between gap-3">
         <div className="flex-1 min-w-0 space-y-1">
@@ -1269,13 +1269,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-          <div className="flex items-center gap-1 overflow-x-auto pb-1">
+          <div className="flex flex-wrap items-center gap-1">
             {ALL_ELEMENTS.map((el) => (
               <button
                 key={el}
                 type="button"
                 onClick={() => setLookupEl(el)}
-                className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1 cursor-pointer ${
+                className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer ${
                   lookupEl === el
                     ? 'bg-amber-500 text-slate-950'
                     : 'bg-[#0F1624] text-slate-300 hover:text-white'
@@ -1446,8 +1446,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </button>
       </div>
 
-      {/* Hand Cards Tray */}
-      <div className="flex gap-2.5 overflow-x-auto pb-1">
+      {/* Hand Cards Tray (Fixed Responsive Grid — all hand cards stay visible without scrolling) */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
         {self.hand.map((cardId, idx) => {
           const card = CARD_BY_ID[cardId];
           if (!card) return null;
@@ -1473,7 +1473,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 soundFx.playCardTap();
                 setSelectedHandIdx(isSelected ? null : idx);
               }}
-              className={`w-[122px] shrink-0 rounded-2xl border-2 p-2 text-left transition-all flex flex-col justify-between gap-1.5 ${
+              className={`w-full min-w-0 rounded-2xl border-2 p-2 text-left transition-all flex flex-col justify-between gap-1.5 ${
                 isSelected
                   ? 'bg-[#1D2B44] border-amber-400 ring-2 ring-amber-400 -translate-y-1'
                   : affordable
@@ -1490,7 +1490,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               </div>
 
               {card.imageUrl && (
-                <div className="w-full h-14 rounded-lg overflow-hidden border border-white/10">
+                <div className="w-full h-12 sm:h-14 rounded-lg overflow-hidden border border-white/10">
                   <img
                     src={card.imageUrl}
                     alt={card.name}
@@ -1500,9 +1500,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </div>
               )}
 
-              <div>
+              <div className="min-w-0">
                 <p className="text-[11px] font-bold text-white truncate">{card.name}</p>
-                <p className="text-[10px] font-mono tabular-nums text-slate-300">
+                <p className="text-[10px] font-mono tabular-nums text-slate-300 truncate">
                   {card.kind === 'Trainer'
                     ? 'Item Spell'
                     : hasEvoMatch

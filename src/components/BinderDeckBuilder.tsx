@@ -195,7 +195,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
       : null;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-6 overflow-x-clip">
       {/* Header + Currencies + Deck Slot Switcher */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
@@ -333,7 +333,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {FILTERS.map((f) => {
             const active = filter === f;
             return (
@@ -341,7 +341,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                 key={f}
                 type="button"
                 onClick={() => handleFilterChange(f)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1 transition-colors cursor-pointer ${
                   active
                     ? 'bg-[var(--cf-primary)] text-[var(--cf-primary-text)]'
                     : 'bg-[var(--cf-surface)] border border-[var(--cf-border)] text-slate-300 hover:text-white'

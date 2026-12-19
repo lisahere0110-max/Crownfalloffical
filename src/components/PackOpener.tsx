@@ -169,7 +169,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
   const allRevealed = pulledCards !== null && revealed.every(Boolean);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-6 overflow-x-clip">
       {!pulledCards ? (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -221,14 +221,14 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
           {/* Exclusive Special Pack Banner */}
           <section
             aria-label="Special Pack"
-            className="rounded-2xl bg-[#181529] border border-fuchsia-400/40 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center shadow-[0_20px_50px_-20px_rgba(192,132,252,0.3)]"
+            className="rounded-2xl bg-[#181529] border border-fuchsia-400/40 p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center shadow-[0_20px_50px_-20px_rgba(192,132,252,0.3)] overflow-hidden"
           >
             {/* Auto-Swiping Special Card Display (card only, no manual swipe) */}
-            <div className="lg:col-span-5 flex flex-col items-center justify-center gap-3 overflow-hidden py-1">
+            <div className="lg:col-span-5 min-w-0 flex flex-col items-center justify-center gap-3 overflow-hidden py-1">
               {activeSpecialCard && (
                 <div
                   key={activeSpecialCard.id}
-                  className="w-full max-w-[260px] flex justify-center cf-auto-card-in pointer-events-none select-none"
+                  className="w-full max-w-[235px] sm:max-w-[260px] flex justify-center cf-auto-card-in pointer-events-none select-none"
                 >
                   <TradingCard
                     card={activeSpecialCard}
@@ -255,7 +255,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left space-y-4">
+            <div className="lg:col-span-7 min-w-0 flex flex-col items-center lg:items-start text-center lg:text-left space-y-4">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold text-fuchsia-300">
                   <Crown className="w-4 h-4 text-fuchsia-400" aria-hidden="true" />

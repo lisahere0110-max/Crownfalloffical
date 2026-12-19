@@ -90,7 +90,7 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3">
+        <div className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden flex-1 space-y-3">
           {mailbox.length === 0 ? (
             <div className="py-12 px-4 text-center space-y-2.5">
               <div className="w-12 h-12 rounded-2xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] flex items-center justify-center text-slate-500 mx-auto">

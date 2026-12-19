@@ -540,7 +540,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     if (open && (adminToken || isCloudAdminVerified)) {
       void loadTickets();
     }
-  }, [open, adminToken, isCloudAdminVerified, loadTickets]);
+  }, [open, activeTab, adminToken, isCloudAdminVerified, loadTickets]);
 
   useEffect(() => {
     if (open && adminToken && isCloudAdminVerified) {
@@ -1441,8 +1441,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               </div>
             )}
 
-            {/* 5 Console Tabs */}
-            <div className="px-4 sm:px-6 pt-3 border-b border-white/10 bg-[#0E1420] flex items-center gap-2 overflow-x-auto">
+            {/* 5 Console Tabs (Fixed Wrapping Bar — no horizontal scroll) */}
+            <div className="px-3 sm:px-6 py-2 border-b border-white/10 bg-[#0E1420] flex flex-wrap items-center gap-1.5">
               {(
                 [
                   { id: 'rooms', label: 'Rooms & Bans', icon: Users },
@@ -1463,10 +1463,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     key={t.id}
                     type="button"
                     onClick={() => setActiveTab(t.id)}
-                    className={`min-h-[42px] px-3.5 rounded-t-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap border transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#161F31] text-amber-300 border-amber-400'
-                        : 'text-slate-400 border-transparent hover:text-white'
+                        ? 'bg-[#161F31] text-amber-300 border-amber-400/60'
+                        : 'text-slate-400 border-transparent hover:text-white hover:bg-white/5'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1477,7 +1477,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             </div>
 
             {/* Tab Content Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
+            <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden flex-1 space-y-6">
               {/* === TAB 1: ROOMS & BANS === */}
               {activeTab === 'rooms' && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

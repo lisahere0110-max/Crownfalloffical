@@ -201,7 +201,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <form onSubmit={handleSave} className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
+        <form onSubmit={handleSave} className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden flex-1 space-y-6">
           {/* Live Profile Card Preview */}
           <section
             aria-label="Live Profile Card Preview"

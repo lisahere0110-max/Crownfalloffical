@@ -39,6 +39,15 @@
 }
 
 @layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
