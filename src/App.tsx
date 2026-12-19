@@ -24,6 +24,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import {
+  ARENA_MASTER_BOT,
   CARD_BY_ID,
   CARD_CATALOG,
   GameCard,
@@ -759,6 +760,7 @@ export default function App() {
 
   const handleMatchFinished = (won: boolean, rewardGold: number, challengerId?: string) => {
     const eventLive = isChristmasEventActive(new Date());
+    const isArenaMaster = challengerId === ARENA_MASTER_BOT.id;
     setSave((prev) => ({
       ...prev,
       gold: prev.gold + rewardGold,
@@ -766,9 +768,11 @@ export default function App() {
       wins: prev.wins + (won ? 1 : 0),
       losses: prev.losses + (won ? 0 : 1),
       defeatedBosses:
-        won && challengerId && !prev.defeatedBosses.includes(challengerId)
+        won && challengerId && !isArenaMaster && !prev.defeatedBosses.includes(challengerId)
           ? [...prev.defeatedBosses, challengerId]
           : prev.defeatedBosses,
+      arenaMasterWins:
+        won && isArenaMaster ? prev.arenaMasterWins + 1 : prev.arenaMasterWins,
       christmasEvent:
         won && eventLive && !prev.christmasEvent.claimed
           ? {
@@ -1327,6 +1331,7 @@ export default function App() {
                 cardLevels={save.cardLevels}
                 cardOverrides={cardOverrides}
                 defeatedBosses={save.defeatedBosses}
+                arenaMasterWins={save.arenaMasterWins}
                 discordInstanceId={discordEnv.instanceId}
                 discordUserId={discordEnv.discordUserId}
                 onMatchFinished={handleMatchFinished}

@@ -1285,7 +1285,7 @@ export interface BotChallenger {
   id: string;
   name: string;
   title: string;
-  difficulty: 'Normal' | 'Hard' | 'Boss';
+  difficulty: 'Normal' | 'Hard' | 'Boss' | 'Master';
   rewardGold: number;
   accent: string;
   description: string;
@@ -1351,6 +1351,27 @@ export const BOT_CHALLENGERS: BotChallenger[] = [
     ],
   },
 ];
+
+export const ARENA_MASTER_BOT: BotChallenger = {
+  id: 'arena-master',
+  name: 'Arena Master',
+  title: 'Grand Champion · Repeatable Pro Boss',
+  difficulty: 'Master',
+  rewardGold: 400,
+  accent: 'text-rose-300',
+  description:
+    'Unlocked after clearing all 3 Challenger Stages. Wields Lv. 5 Legends, 450 Leader HP, and ruthless counter-AI — only true pros can win.',
+  deck: [
+    'duskling',
+    'noctis-umbra-ex',
+    'tidefin',
+    'abyssal-leviathan-ex',
+    'quincy-sovereign',
+    'alpha-eclipse',
+    'energy-surge',
+    'starlight-potion',
+  ],
+};
 
 export type ArenaWeather = 'Standard' | 'Solar Flare' | 'Monsoon Surge' | 'Eclipse Veil';
 

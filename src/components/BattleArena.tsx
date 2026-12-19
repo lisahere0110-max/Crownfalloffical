@@ -16,9 +16,11 @@ import {
   BookOpen,
   X,
   Crown,
+  Lock,
 } from 'lucide-react';
 import {
   ALL_ELEMENTS,
+  ARENA_MASTER_BOT,
   ARENA_WEATHERS,
   BOT_CHALLENGERS,
   BotChallenger,
@@ -82,9 +84,18 @@ interface OpponentView {
 interface RoomView {
   code: string;
   status: 'WAITING' | 'PLAYING' | 'FINISHED';
+  phase?: 'OPENING_DEPLOY' | 'ALTERNATING';
   weather?: ArenaWeather;
+  roundNumber?: number;
   turnNumber: number;
   activeTurnPlayerId: string;
+  firstPlayerId?: string | null;
+  secondPlayerId?: string | null;
+  selfOpeningLocked?: boolean;
+  opponentOpeningLocked?: boolean;
+  opponentOpeningDeployedCount?: number;
+  selfBonusPending?: boolean;
+  opponentBonusPending?: boolean;
   winnerId: string | null;
   lastEvent: string;
   self: PlayerBattleState;
@@ -100,6 +111,7 @@ interface BattleArenaProps {
   cardLevels: Record<string, number>;
   cardOverrides: Record<string, CardOverride>;
   defeatedBosses: string[];
+  arenaMasterWins?: number;
   discordInstanceId: string | null;
   discordUserId: string | null;
   onMatchFinished: (won: boolean, rewardGold: number, challengerId?: string) => void;
@@ -200,6 +212,7 @@ const ArenaLaneCard: React.FC<{
   isLunging?: boolean;
   isHit?: boolean;
   popupText?: string | null;
+  concealedLabel?: string | null;
   targetMode?: 'deploy' | 'evolve' | 'trainer' | null;
   onClick?: () => void;
 }> = ({
@@ -208,10 +221,22 @@ const ArenaLaneCard: React.FC<{
   isLunging = false,
   isHit = false,
   popupText = null,
+  concealedLabel = null,
   targetMode = null,
   onClick,
 }) => {
   if (!unit) {
+    if (concealedLabel) {
+      return (
+        <div className="relative w-full aspect-[5/6] rounded-2xl border border-indigo-400/35 bg-[#121A2D] p-2 flex flex-col items-center justify-center text-center gap-1.5 select-none">
+          <div className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+            <Lock className="w-4 h-4" aria-hidden="true" />
+          </div>
+          <span className="text-[11px] font-semibold text-indigo-200">{concealedLabel}</span>
+        </div>
+      );
+    }
+
     const borderClass =
       targetMode === 'deploy'
         ? 'border-amber-400 bg-amber-500/15 text-amber-200 ring-1 ring-amber-400'
@@ -367,6 +392,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   cardLevels,
   cardOverrides,
   defeatedBosses,
+  arenaMasterWins = 0,
   discordInstanceId,
   discordUserId,
   onMatchFinished,
@@ -407,7 +433,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       rewardClaimedRef.current = true;
       const won = roomView.winnerId === roomView.self.playerId;
       if (won) soundFx.playVictory();
-      const reward = won ? (mode === 'BOT' ? activeBot.rewardGold : 150) : 50;
+      const reward = won
+        ? mode === 'BOT'
+          ? activeBot.rewardGold
+          : 150
+        : mode === 'BOT' && activeBot.difficulty === 'Master'
+          ? 65
+          : 50;
       onMatchFinished(won, reward, mode === 'BOT' && won ? activeBot.id : undefined);
     }
   }, [roomView, mode, activeBot, onMatchFinished]);
@@ -431,12 +463,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     setIsClashing(false);
     setMatchStats({ damageDealt: 0, kos: 0, weaknessHits: 0 });
 
-    const botLvl = challenger.difficulty === 'Boss' ? 3 : challenger.difficulty === 'Hard' ? 2 : 1;
+    const botLvl =
+      challenger.difficulty === 'Master'
+        ? 5
+        : challenger.difficulty === 'Boss'
+          ? 3
+          : challenger.difficulty === 'Hard'
+            ? 2
+            : 1;
     const botLevels: Record<string, number> = {};
     for (const cid of challenger.deck) botLevels[cid] = botLvl;
 
     const self = initPlayer('local-player', playerName, deck, cardLevels);
     const bot = initPlayer('bot-ai', challenger.name, challenger.deck, botLevels);
+    if (challenger.difficulty === 'Master') {
+      bot.maxLeaderHp = 450;
+      bot.leaderHp = 450;
+      const vanguard = CARD_BY_ID['duskling'];
+      if (vanguard) {
+        bot.lanes[1] = makeLaneUnit(vanguard, botLvl, cardOverrides);
+      }
+    }
     botFullRef.current = bot;
 
     const weather = ARENA_WEATHERS[Math.floor(Math.random() * ARENA_WEATHERS.length)].id;
@@ -449,7 +496,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       turnNumber: 1,
       activeTurnPlayerId: 'local-player',
       winnerId: null,
-      lastEvent: `Tap a card below, place it in a lane, then hit CLASH!`,
+      lastEvent:
+        challenger.difficulty === 'Master'
+          ? `Arena Master Vanguard ready (${weather}) — prove your mastery!`
+          : `Tap a card below, place it in a lane, then hit CLASH!`,
       self,
       opponent: {
         playerId: bot.playerId,
@@ -615,46 +665,186 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       }
     }
 
-    for (let pass = 0; pass < 3; pass += 1) {
-      let played = false;
-      for (let hi = 0; hi < workingBot.hand.length; hi += 1) {
-        const card = CARD_BY_ID[workingBot.hand[hi]];
-        if (!card || card.kind !== 'Creature') continue;
-        const cost = getCardPlayCost(card);
-        const lvl = workingBot.cardLevels[card.id] ?? 1;
+    if (activeBot.difficulty === 'Master') {
+      // Championship Pro AI: uses Energy Surge, Evolutions, tactical Heals/Shields/Burns, and optimal lane-scoring
+      for (let pass = 0; pass < 6; pass += 1) {
+        if (workingBot.mana <= 0) break;
+        let acted = false;
 
-        if (card.evolvesFrom) {
+        // 1. Play Energy Surge for instant +2⚡ net ramp
+        const surgeIdx = workingBot.hand.findIndex(
+          (cid) => CARD_BY_ID[cid]?.trainerEffect === 'energy_surge'
+        );
+        if (surgeIdx !== -1 && workingBot.mana >= 1) {
+          workingBot.mana -= 1;
+          workingBot.hand.splice(surgeIdx, 1);
+          workingBot.mana += 2;
+          acted = true;
+          continue;
+        }
+
+        // 2. Evolve existing lane units immediately for +20 ATK & +20 Shield
+        for (let hi = 0; hi < workingBot.hand.length; hi += 1) {
+          const card = CARD_BY_ID[workingBot.hand[hi]];
+          if (!card || card.kind !== 'Creature' || !card.evolvesFrom) continue;
           const evoLane = workingBot.lanes.findIndex((u) => u?.cardId === card.evolvesFrom);
-          if (evoLane !== -1 && workingBot.mana >= Math.max(1, cost - 1)) {
-            workingBot.mana -= Math.max(1, cost - 1);
+          const evoCost = Math.max(1, getCardPlayCost(card) - 1);
+          if (evoLane !== -1 && workingBot.mana >= evoCost) {
+            const lvl = workingBot.cardLevels[card.id] ?? 5;
+            workingBot.mana -= evoCost;
             workingBot.hand.splice(hi, 1);
             const evoUnit = makeLaneUnit(card, lvl, cardOverrides);
             evoUnit.atk += 20;
-            evoUnit.shield += 20;
+            evoUnit.shield = (workingBot.lanes[evoLane]?.shield ?? 0) + 20;
             workingBot.lanes[evoLane] = evoUnit;
-            played = true;
+            acted = true;
             break;
+          }
+        }
+        if (acted) continue;
+
+        // 3. Heal high-value damaged units with Starlight Potion
+        const healIdx = workingBot.hand.findIndex(
+          (cid) => CARD_BY_ID[cid]?.trainerEffect === 'heal_60'
+        );
+        if (healIdx !== -1 && workingBot.mana >= 1) {
+          const hurtLane = [0, 1, 2]
+            .filter((idx) => {
+              const u = workingBot.lanes[idx];
+              return u && u.maxHp - u.hp >= 40;
+            })
+            .sort(
+              (a, b) =>
+                (workingBot.lanes[b]?.atk ?? 0) - (workingBot.lanes[a]?.atk ?? 0)
+            )[0];
+          if (hurtLane !== undefined) {
+            const u = workingBot.lanes[hurtLane]!;
+            u.hp = Math.min(u.maxHp, u.hp + 60);
+            u.burned = false;
+            workingBot.mana -= 1;
+            workingBot.hand.splice(healIdx, 1);
+            acted = true;
+            continue;
           }
         }
 
-        if (workingBot.mana >= cost) {
-          const emptyLanes = [0, 1, 2].filter((idx) => !workingBot.lanes[idx]);
-          if (emptyLanes.length > 0) {
-            const bestLane =
-              emptyLanes.find((idx) => {
-                const pUnit = workingSelf.lanes[idx];
-                const pCard = pUnit ? CARD_BY_ID[pUnit.cardId] : null;
-                return pCard && getElementMultiplier(card.element, pCard.element) > 1;
-              }) ?? emptyLanes[0];
-            workingBot.mana -= cost;
-            workingBot.hand.splice(hi, 1);
-            workingBot.lanes[bestLane] = makeLaneUnit(card, lvl, cardOverrides);
-            played = true;
-            break;
+        // 4. Score all (Creature, empty lane) placements for counter & threat play
+        const emptyLanes = [0, 1, 2].filter((idx) => !workingBot.lanes[idx]);
+        if (emptyLanes.length > 0) {
+          let bestMove: { handIdx: number; laneIdx: number; score: number } | null = null;
+          for (let hi = 0; hi < workingBot.hand.length; hi += 1) {
+            const card = CARD_BY_ID[workingBot.hand[hi]];
+            if (!card || card.kind !== 'Creature') continue;
+            const cost = getCardPlayCost(card);
+            if (workingBot.mana < cost) continue;
+            const lvl = workingBot.cardLevels[card.id] ?? 5;
+            const stats = getEffectiveCardStats(card, lvl, cardOverrides);
+
+            for (const laneIdx of emptyLanes) {
+              const pUnit = workingSelf.lanes[laneIdx];
+              const pCard = pUnit ? CARD_BY_ID[pUnit.cardId] : null;
+              let score = Math.round(stats.atk * 0.65 + stats.hp * 0.22);
+              score += weatherBonus(weather, card.element) * 2;
+              if (pUnit && pCard) {
+                const mult = getElementMultiplier(card.element, pCard.element);
+                if (mult > 1) score += 140;
+                else if (mult < 1) score -= 110;
+                score += 65 + Math.round(pUnit.atk * 0.4);
+              } else {
+                score += 45;
+              }
+              if (!bestMove || score > bestMove.score) {
+                bestMove = { handIdx: hi, laneIdx, score };
+              }
+            }
+          }
+
+          if (bestMove) {
+            const chosen = CARD_BY_ID[workingBot.hand[bestMove.handIdx]]!;
+            const lvl = workingBot.cardLevels[chosen.id] ?? 5;
+            workingBot.mana -= getCardPlayCost(chosen);
+            workingBot.hand.splice(bestMove.handIdx, 1);
+            workingBot.lanes[bestMove.laneIdx] = makeLaneUnit(chosen, lvl, cardOverrides);
+            acted = true;
+            continue;
           }
         }
+
+        // 5. Fallback Shield / Draw / Burn Trainers if mana remains
+        const supportIdx = workingBot.hand.findIndex((cid) => {
+          const eff = CARD_BY_ID[cid]?.trainerEffect;
+          return eff === 'draw_2' || eff === 'shield_40' || eff === 'burn_30';
+        });
+        if (supportIdx !== -1 && workingBot.mana >= 1) {
+          const tCard = CARD_BY_ID[workingBot.hand[supportIdx]]!;
+          workingBot.mana -= 1;
+          workingBot.hand.splice(supportIdx, 1);
+          if (tCard.trainerEffect === 'draw_2') {
+            drawIntoPlayer(workingBot);
+            drawIntoPlayer(workingBot);
+          } else if (tCard.trainerEffect === 'shield_40') {
+            const bestUnitLane = [0, 1, 2].find((idx) => workingBot.lanes[idx]);
+            if (bestUnitLane !== undefined && workingBot.lanes[bestUnitLane]) {
+              workingBot.lanes[bestUnitLane]!.shield += 40;
+            }
+          } else if (tCard.trainerEffect === 'burn_30') {
+            const targetLane = [0, 1, 2].find((idx) => workingSelf.lanes[idx]) ?? 0;
+            const enemyUnit = workingSelf.lanes[targetLane];
+            if (enemyUnit) {
+              enemyUnit.hp = Math.max(0, enemyUnit.hp - 30);
+              enemyUnit.burned = true;
+              if (enemyUnit.hp <= 0) workingSelf.lanes[targetLane] = null;
+            } else {
+              workingSelf.leaderHp = Math.max(0, workingSelf.leaderHp - 30);
+            }
+          }
+          acted = true;
+        }
+
+        if (!acted) break;
       }
-      if (!played) break;
+    } else {
+      for (let pass = 0; pass < 3; pass += 1) {
+        let played = false;
+        for (let hi = 0; hi < workingBot.hand.length; hi += 1) {
+          const card = CARD_BY_ID[workingBot.hand[hi]];
+          if (!card || card.kind !== 'Creature') continue;
+          const cost = getCardPlayCost(card);
+          const lvl = workingBot.cardLevels[card.id] ?? 1;
+
+          if (card.evolvesFrom) {
+            const evoLane = workingBot.lanes.findIndex((u) => u?.cardId === card.evolvesFrom);
+            if (evoLane !== -1 && workingBot.mana >= Math.max(1, cost - 1)) {
+              workingBot.mana -= Math.max(1, cost - 1);
+              workingBot.hand.splice(hi, 1);
+              const evoUnit = makeLaneUnit(card, lvl, cardOverrides);
+              evoUnit.atk += 20;
+              evoUnit.shield += 20;
+              workingBot.lanes[evoLane] = evoUnit;
+              played = true;
+              break;
+            }
+          }
+
+          if (workingBot.mana >= cost) {
+            const emptyLanes = [0, 1, 2].filter((idx) => !workingBot.lanes[idx]);
+            if (emptyLanes.length > 0) {
+              const bestLane =
+                emptyLanes.find((idx) => {
+                  const pUnit = workingSelf.lanes[idx];
+                  const pCard = pUnit ? CARD_BY_ID[pUnit.cardId] : null;
+                  return pCard && getElementMultiplier(card.element, pCard.element) > 1;
+                }) ?? emptyLanes[0];
+              workingBot.mana -= cost;
+              workingBot.hand.splice(hi, 1);
+              workingBot.lanes[bestLane] = makeLaneUnit(card, lvl, cardOverrides);
+              played = true;
+              break;
+            }
+          }
+        }
+        if (!played) break;
+      }
     }
 
     setRoomView((prev) =>
@@ -1085,6 +1275,97 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           })}
         </div>
 
+        {/* Repeatable Endgame Boss: Arena Master (Unlocks after clearing all 3 stages · Not for Quests) */}
+        {(() => {
+          const stagesClearedCount = BOT_CHALLENGERS.filter((b) =>
+            defeatedBosses.includes(b.id)
+          ).length;
+          const unlocked = stagesClearedCount >= BOT_CHALLENGERS.length;
+          return (
+            <div
+              className={`rounded-2xl bg-[var(--cf-surface)] border p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center ${
+                unlocked ? 'border-rose-400/50' : 'border-[var(--cf-border)]'
+              }`}
+            >
+              <div className="lg:col-span-8 min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <span className="text-rose-300 inline-flex items-center gap-1.5 font-bold">
+                    <Crown className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                    {ARENA_MASTER_BOT.title}
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                  <span className="text-amber-300 font-mono tabular-nums">
+                    +{ARENA_MASTER_BOT.rewardGold}G per Win
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                  <span className="text-slate-400">Not for Quests</span>
+                </div>
+
+                <h2
+                  style={{ fontFamily: 'var(--font-display)' }}
+                  className="text-xl sm:text-2xl font-bold text-white"
+                >
+                  {ARENA_MASTER_BOT.name}
+                </h2>
+
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {ARENA_MASTER_BOT.description}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-mono tabular-nums">
+                  <span className={unlocked ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
+                    Stages Cleared: {stagesClearedCount}/{BOT_CHALLENGERS.length}
+                  </span>
+                  <span className="text-slate-300">450 Leader HP · Lv. 5 Championship Deck</span>
+                  {unlocked && (
+                    <span className="text-rose-300 font-semibold">
+                      Your Master Wins: {arenaMasterWins}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="lg:col-span-4 min-w-0 flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={!unlocked}
+                  onClick={() => startBotMatch(ARENA_MASTER_BOT)}
+                  className={`min-h-[48px] w-full px-4 rounded-xl text-xs sm:text-sm font-bold transition-all inline-flex items-center justify-center gap-2 ${
+                    unlocked
+                      ? 'bg-rose-500 text-white hover:bg-rose-400 active:scale-[0.98] cursor-pointer shadow-lg shadow-rose-500/20'
+                      : 'bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  {unlocked ? (
+                    <>
+                      <Swords className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {arenaMasterWins > 0 ? 'Fight Arena Master Again' : 'Challenge Arena Master'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        Locked ({stagesClearedCount}/{BOT_CHALLENGERS.length} Stages)
+                      </span>
+                    </>
+                  )}
+                </button>
+                <p className="text-[11px] text-center text-slate-400">
+                  {unlocked
+                    ? 'Unlimited rematches available anytime.'
+                    : 'Defeat Kai, Lyra, and Nox above to unlock.'}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Live WebSocket PvP */}
         <div className="rounded-2xl bg-[var(--cf-surface)] border border-sky-400/25 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
           <div className="lg:col-span-7 space-y-2">
@@ -1100,6 +1381,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
               Create a 4-character room code to share in Discord chat and battle your friend live!
+            </p>
+            <p className="text-[11px] text-sky-200/85 leading-relaxed">
+              Fair PvP Rules: 50/50 coin flip · Blind Turn-1 deploy &amp; simultaneous Clash · 2nd player gets +1 card &amp; +1⚡ on Turn 2.
             </p>
           </div>
 
@@ -1186,10 +1470,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
   // === ACTIVE 3-LANE QUICK CLASH ARENA ===
   const { self, opponent } = roomView;
+  const isOpeningDeploy =
+    mode === 'PVP' && roomView.phase === 'OPENING_DEPLOY' && roomView.status === 'PLAYING';
+  const isOpeningLocked = Boolean(roomView.selfOpeningLocked);
   const isMyTurn =
     roomView.status === 'PLAYING' &&
-    roomView.activeTurnPlayerId === self.playerId &&
-    !isClashing;
+    !isClashing &&
+    (isOpeningDeploy ? !isOpeningLocked : roomView.activeTurnPlayerId === self.playerId);
+  const amIFirstPlayer = roomView.firstPlayerId === self.playerId;
+  const amISecondPlayer = roomView.secondPlayerId === self.playerId;
 
   const selectedCard =
     selectedHandIdx !== null ? CARD_BY_ID[self.hand[selectedHandIdx]] : null;
@@ -1308,6 +1597,57 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </span>
       </div>
 
+      {/* Fair PvP Round, Coin Flip & Turn-1 Status Strip */}
+      {mode === 'PVP' && roomView.status === 'PLAYING' && (
+        <div className="rounded-xl bg-[var(--cf-surface)] border border-sky-400/25 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 text-slate-200 min-w-0">
+            <span className="font-bold text-amber-300 font-mono tabular-nums">
+              Round {roomView.roundNumber ?? 1}
+            </span>
+            <span aria-hidden="true" className="text-slate-600">
+              ·
+            </span>
+            <span>
+              {isOpeningDeploy
+                ? 'Simultaneous Turn-1 Deploy'
+                : amIFirstPlayer
+                  ? 'Coin Flip: You go 1st'
+                  : `Coin Flip: ${opponent?.name ?? 'Opponent'} goes 1st`}
+            </span>
+            {(amISecondPlayer || roomView.selfBonusPending || roomView.opponentBonusPending) && (
+              <>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span className="text-sky-300 font-semibold">
+                  {amISecondPlayer
+                    ? roomView.selfBonusPending
+                      ? 'Your 2nd-Player Bonus: +1 Card & +1⚡ Turn 2'
+                      : 'Your 2nd-Player Bonus Active'
+                    : roomView.opponentBonusPending
+                      ? `${opponent?.name ?? 'Opponent'} has +1⚡ Turn 2`
+                      : '2nd-Player Bonus Claimed'}
+                </span>
+              </>
+            )}
+          </div>
+
+          {isOpeningDeploy && (
+            <div className="flex items-center gap-2 font-mono tabular-nums text-indigo-200 shrink-0">
+              <span>
+                Opp Cards Placed: {roomView.opponentOpeningDeployedCount ?? 0}/3
+              </span>
+              <span aria-hidden="true" className="text-slate-600">
+                ·
+              </span>
+              <span className={roomView.opponentOpeningLocked ? 'text-emerald-300 font-bold' : 'text-slate-300'}>
+                {roomView.opponentOpeningLocked ? 'Opp Ready' : 'Opp Choosing'}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 3-LANE BATTLEFIELD */}
       <div className="rounded-2xl bg-[#111724] border border-white/10 p-2.5 sm:p-4 space-y-2.5">
         {/* Opponent 3 Lanes */}
@@ -1317,6 +1657,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               key={`opp-${idx}`}
               unit={opponent?.lanes[idx] ?? null}
               isOpponent={true}
+              concealedLabel={
+                isOpeningDeploy
+                  ? roomView.opponentOpeningLocked
+                    ? 'Locked In'
+                    : 'Hidden Deploy'
+                  : null
+              }
               isLunging={lungingLane?.side === 'opp' && lungingLane.idx === idx}
               isHit={hitLane?.side === 'opp' && hitLane.idx === idx}
               popupText={lanePopups[`opp-${idx}`] ?? null}
@@ -1327,6 +1674,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         {/* Center Clash Matchup Indicators */}
         <div className="grid grid-cols-3 gap-2 sm:gap-4 text-center py-0.5">
           {[0, 1, 2].map((idx) => {
+            if (isOpeningDeploy) {
+              return (
+                <div key={`mid-${idx}`} className="text-[10px] font-bold text-indigo-300">
+                  BLIND TURN 1 · LANE {idx + 1}
+                </div>
+              );
+            }
             const myU = self.lanes[idx];
             const oppU = opponent?.lanes[idx];
             const myCard = myU ? CARD_BY_ID[myU.cardId] : null;
@@ -1432,6 +1786,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           onClick={() => {
             if (mode === 'BOT') {
               handleSoloClash();
+            } else if (isOpeningDeploy) {
+              soundFx.playCardTap();
+              wsRef.current?.send(
+                JSON.stringify({ type: 'battle:action', payload: { kind: 'LOCK_OPENING' } })
+              );
+              setSelectedHandIdx(null);
             } else {
               wsRef.current?.send(
                 JSON.stringify({ type: 'battle:action', payload: { kind: 'CLASH' } })
@@ -1441,8 +1801,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           }}
           className="min-h-[48px] px-6 rounded-xl bg-amber-500 text-slate-950 text-sm font-bold hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.97] transition-all inline-flex items-center gap-2 shrink-0 cursor-pointer shadow-lg shadow-amber-500/20"
         >
-          <Swords className="w-4 h-4" aria-hidden="true" />
-          <span>{isClashing ? 'Clashing...' : isMyTurn ? 'CLASH!' : 'Enemy Turn'}</span>
+          {isOpeningDeploy && isOpeningLocked ? (
+            <Lock className="w-4 h-4" aria-hidden="true" />
+          ) : (
+            <Swords className="w-4 h-4" aria-hidden="true" />
+          )}
+          <span>
+            {isClashing
+              ? 'Clashing...'
+              : isOpeningDeploy
+                ? isOpeningLocked
+                  ? 'Waiting for Opponent...'
+                  : 'Lock In & Clash!'
+                : isMyTurn
+                  ? 'CLASH!'
+                  : 'Enemy Turn'}
+          </span>
         </button>
       </div>
 
@@ -1540,7 +1914,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               <p className="text-xs text-slate-300 mt-1.5">
                 {roomView.winnerId === self.playerId
                   ? `Reward: +${mode === 'BOT' ? activeBot.rewardGold : 150} Gold & +60 XP!`
-                  : 'Reward: +50 Gold & +25 XP.'}
+                  : `Reward: +${mode === 'BOT' && activeBot.difficulty === 'Master' ? 65 : 50} Gold & +25 XP.`}
               </p>
             </div>
 
@@ -1579,8 +1953,21 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 }}
                 className="min-h-[46px] w-full rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-sm font-bold hover:bg-[var(--cf-primary-hover)] cursor-pointer"
               >
-                {mode === 'BOT' ? 'Rematch' : 'Back to Battle Lobby'}
+                {mode === 'BOT'
+                  ? activeBot.difficulty === 'Master'
+                    ? 'Rematch Arena Master'
+                    : 'Rematch'
+                  : 'Back to Battle Lobby'}
               </button>
+              {mode === 'BOT' && (
+                <button
+                  type="button"
+                  onClick={leaveMatch}
+                  className="min-h-[44px] w-full rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] text-slate-200 text-xs font-semibold hover:text-white cursor-pointer"
+                >
+                  Back to Battle Lobby
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

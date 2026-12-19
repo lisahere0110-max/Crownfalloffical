@@ -41,6 +41,7 @@ export interface PlayerSave {
   claimedGrants: string[];
   mailbox: PlayerGrantRecord[];
   defeatedBosses: string[];
+  arenaMasterWins: number;
   soundOn: boolean;
   hasCompletedWelcome: boolean;
   hasCompletedTutorial: boolean;
@@ -72,6 +73,7 @@ export function loadPlayerSave(): PlayerSave {
     claimedGrants: [],
     mailbox: [],
     defeatedBosses: [],
+    arenaMasterWins: 0,
     soundOn: true,
     hasCompletedWelcome: false,
     hasCompletedTutorial: false,
@@ -222,6 +224,10 @@ export function loadPlayerSave(): PlayerSave {
       claimedGrants: Array.isArray(parsed.claimedGrants) ? parsed.claimedGrants : [],
       mailbox,
       defeatedBosses: Array.isArray(parsed.defeatedBosses) ? parsed.defeatedBosses : [],
+      arenaMasterWins:
+        typeof parsed.arenaMasterWins === 'number' && parsed.arenaMasterWins >= 0
+          ? Math.floor(parsed.arenaMasterWins)
+          : 0,
       soundOn: typeof parsed.soundOn === 'boolean' ? parsed.soundOn : true,
       hasCompletedWelcome:
         typeof parsed.hasCompletedWelcome === 'boolean'

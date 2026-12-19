@@ -66,14 +66,21 @@ interface PlayerBattleState {
   hand: string[];
   cardLevels: Record<string, number>;
   lanes: [LaneUnit | null, LaneUnit | null, LaneUnit | null];
+  turn2BonusEnergyPending?: boolean;
+  pendingOpeningBurns?: number[];
 }
 
 interface RoomState {
   code: string;
   status: 'WAITING' | 'PLAYING' | 'FINISHED';
+  phase: 'OPENING_DEPLOY' | 'ALTERNATING';
   weather: ArenaWeather;
+  roundNumber: number;
   turnNumber: number;
   activeTurnPlayerId: string;
+  firstPlayerId: string | null;
+  secondPlayerId: string | null;
+  openingLockedIds: string[];
   winnerId: string | null;
   lastEvent: string;
   players: [PlayerBattleState, PlayerBattleState | null];
@@ -707,9 +714,20 @@ function startTurn(room: RoomState, playerId: string): void {
     room.players[0].playerId === playerId ? room.players[0] : room.players[1];
   if (!current) return;
 
-  current.maxMana = Math.min(6, Math.max(2, Math.ceil(room.turnNumber / 2) + 1));
+  const baseMax = Math.min(6, Math.max(2, room.roundNumber + 1));
+  let bonusEnergy = 0;
+  if (room.roundNumber === 2 && current.turn2BonusEnergyPending) {
+    bonusEnergy = 1;
+    current.turn2BonusEnergyPending = false;
+  }
+
+  current.maxMana = baseMax + bonusEnergy;
   current.mana = current.maxMana;
   drawCard(current);
+
+  if (bonusEnergy > 0) {
+    room.lastEvent = `${room.lastEvent} (+1⚡ 2nd-Player Comeback Energy!)`;
+  }
 
   for (let i = 0; i < 3; i += 1) {
     const unit = current.lanes[i];
@@ -729,6 +747,38 @@ function startTurn(room: RoomState, playerId: string): void {
   }
 }
 
+function startPvpMatch(room: RoomState): void {
+  const p0 = room.players[0];
+  const p1 = room.players[1];
+  if (!p1) return;
+
+  const firstIdx = Math.random() < 0.5 ? 0 : 1;
+  const firstPlayer = firstIdx === 0 ? p0 : p1;
+  const secondPlayer = firstIdx === 0 ? p1 : p0;
+
+  room.status = 'PLAYING';
+  room.phase = 'OPENING_DEPLOY';
+  room.roundNumber = 1;
+  room.turnNumber = 1;
+  room.firstPlayerId = firstPlayer.playerId;
+  room.secondPlayerId = secondPlayer.playerId;
+  room.openingLockedIds = [];
+  room.activeTurnPlayerId = '';
+
+  firstPlayer.maxMana = 2;
+  firstPlayer.mana = 2;
+  firstPlayer.turn2BonusEnergyPending = false;
+  firstPlayer.pendingOpeningBurns = [];
+
+  secondPlayer.maxMana = 2;
+  secondPlayer.mana = 2;
+  secondPlayer.turn2BonusEnergyPending = true;
+  secondPlayer.pendingOpeningBurns = [];
+  drawCard(secondPlayer);
+
+  room.lastEvent = `Coin Flip: ${firstPlayer.name} goes 1st in Round 2 · ${secondPlayer.name} gets +1 Card & +1⚡ Turn 2! Deploy & Lock In!`;
+}
+
 function broadcastRoom(room: RoomState): void {
   for (const [ws, sess] of sessions.entries()) {
     if (sess.roomCode !== room.code || ws.readyState !== WebSocket.OPEN) continue;
@@ -738,6 +788,8 @@ function broadcastRoom(room: RoomState): void {
     const isP0 = sess.playerId === p0.playerId;
     const self = isP0 ? p0 : p1;
     const opponent = isP0 ? p1 : p0;
+    if (!self) continue;
+    const hideOppLanes = room.phase === 'OPENING_DEPLOY' && room.status === 'PLAYING';
 
     ws.send(
       JSON.stringify({
@@ -745,9 +797,18 @@ function broadcastRoom(room: RoomState): void {
         payload: {
           code: room.code,
           status: room.status,
+          phase: room.phase,
           weather: room.weather,
+          roundNumber: room.roundNumber,
           turnNumber: room.turnNumber,
           activeTurnPlayerId: room.activeTurnPlayerId,
+          firstPlayerId: room.firstPlayerId,
+          secondPlayerId: room.secondPlayerId,
+          selfOpeningLocked: room.openingLockedIds.includes(self.playerId),
+          opponentOpeningLocked: opponent ? room.openingLockedIds.includes(opponent.playerId) : false,
+          opponentOpeningDeployedCount: opponent ? opponent.lanes.filter(Boolean).length : 0,
+          selfBonusPending: Boolean(self.turn2BonusEnergyPending),
+          opponentBonusPending: Boolean(opponent?.turn2BonusEnergyPending),
           winnerId: room.winnerId,
           lastEvent: room.lastEvent,
           self,
@@ -761,7 +822,7 @@ function broadcastRoom(room: RoomState): void {
                 mana: opponent.mana,
                 maxMana: opponent.maxMana,
                 handCount: opponent.hand.length,
-                lanes: opponent.lanes,
+                lanes: hideOppLanes ? [null, null, null] : opponent.lanes,
               }
             : null,
         },
@@ -770,16 +831,167 @@ function broadcastRoom(room: RoomState): void {
   }
 }
 
+function resolveOpeningSideAttack(
+  room: RoomState,
+  attackerSide: PlayerBattleState,
+  attackerSnapshot: (LaneUnit | null)[],
+  defenderSide: PlayerBattleState
+): { leaderDmg: number; kos: number } {
+  let totalLeaderDmg = 0;
+  for (let i = 0; i < 3; i += 1) {
+    const snapAtk = attackerSnapshot[i];
+    if (!snapAtk) continue;
+    const liveAtk = attackerSide.lanes[i];
+    const atkCard = CARD_BY_ID[snapAtk.cardId];
+    if (!atkCard) continue;
+
+    const unlockedAtk = getUnlockedAbilities(atkCard, snapAtk.level);
+    let dmg = snapAtk.atk + weatherBonus(room.weather, atkCard.element);
+    let pierce = false;
+
+    for (const ab of unlockedAtk) {
+      if (ab.effect === 'power_strike') dmg += ab.value;
+      if (ab.effect === 'berserk_fury' && snapAtk.hp <= snapAtk.maxHp / 2) dmg += ab.value;
+      if (ab.effect === 'pierce_armor') pierce = true;
+    }
+
+    const defender = defenderSide.lanes[i];
+    if (defender) {
+      const defCard = CARD_BY_ID[defender.cardId];
+      if (defCard) {
+        const mult = getElementMultiplier(atkCard.element, defCard.element);
+        dmg = Math.round(dmg * mult);
+
+        if (!pierce && defender.shield > 0) {
+          const absorbed = Math.min(defender.shield, dmg);
+          dmg -= absorbed;
+          defender.shield -= absorbed;
+        }
+
+        defender.hp = Math.max(0, defender.hp - dmg);
+
+        for (const ab of unlockedAtk) {
+          if (ab.effect === 'ember_burn' && defender.hp > 0) defender.burned = true;
+          if (ab.effect === 'vampiric_drain' && liveAtk) {
+            liveAtk.hp = Math.min(liveAtk.maxHp, liveAtk.hp + ab.value);
+          }
+          if (ab.effect === 'shield_pulse' && liveAtk) liveAtk.shield += ab.value;
+        }
+
+        for (const dab of getUnlockedAbilities(defCard, defender.level)) {
+          if (dab.effect === 'thorns_reflect' && defender.hp > 0 && liveAtk) {
+            liveAtk.hp = Math.max(10, liveAtk.hp - dab.value);
+          }
+        }
+      }
+    } else {
+      defenderSide.leaderHp = Math.max(0, defenderSide.leaderHp - dmg);
+      totalLeaderDmg += dmg;
+    }
+  }
+
+  return { leaderDmg: totalLeaderDmg, kos: 0 };
+}
+
+function resolveSimultaneousOpeningClash(room: RoomState): void {
+  const p0 = room.players[0];
+  const p1 = room.players[1];
+  if (!p1) return;
+
+  // Apply queued opening Burn Trainers against revealed lanes before Clash
+  const applyBurns = (caster: PlayerBattleState, enemy: PlayerBattleState) => {
+    for (const laneIdx of caster.pendingOpeningBurns ?? []) {
+      const targetUnit = enemy.lanes[laneIdx];
+      if (targetUnit) {
+        targetUnit.hp = Math.max(0, targetUnit.hp - 30);
+        targetUnit.burned = true;
+        if (targetUnit.hp <= 0) enemy.lanes[laneIdx] = null;
+      } else {
+        enemy.leaderHp = Math.max(0, enemy.leaderHp - 30);
+      }
+    }
+    caster.pendingOpeningBurns = [];
+  };
+  applyBurns(p0, p1);
+  applyBurns(p1, p0);
+
+  // Snapshot both boards so mutual Turn-1 KOs resolve simultaneously
+  const snapP0 = p0.lanes.map((u) => (u ? { ...u } : null));
+  const snapP1 = p1.lanes.map((u) => (u ? { ...u } : null));
+
+  const res0 = resolveOpeningSideAttack(room, p0, snapP0, p1);
+  const res1 = resolveOpeningSideAttack(room, p1, snapP1, p0);
+
+  let kosByP0 = 0;
+  let kosByP1 = 0;
+  for (let i = 0; i < 3; i += 1) {
+    if (p1.lanes[i] && p1.lanes[i]!.hp <= 0) {
+      p1.lanes[i] = null;
+      kosByP0 += 1;
+    }
+    if (p0.lanes[i] && p0.lanes[i]!.hp <= 0) {
+      p0.lanes[i] = null;
+      kosByP1 += 1;
+    }
+  }
+
+  if (p0.leaderHp <= 0 || p1.leaderHp <= 0) {
+    room.status = 'FINISHED';
+    if (p0.leaderHp <= 0 && p1.leaderHp <= 0) {
+      room.winnerId =
+        p0.leaderHp !== p1.leaderHp
+          ? p0.leaderHp > p1.leaderHp
+            ? p0.playerId
+            : p1.playerId
+          : room.firstPlayerId ?? p0.playerId;
+    } else {
+      room.winnerId = p1.leaderHp <= 0 ? p0.playerId : p1.playerId;
+    }
+    const winnerName = room.winnerId === p0.playerId ? p0.name : p1.name;
+    room.lastEvent = `Simultaneous Turn-1 Clash decided the match — ${winnerName} wins!`;
+    broadcastRoom(room);
+    return;
+  }
+
+  room.phase = 'ALTERNATING';
+  room.roundNumber = 2;
+  room.turnNumber = 2;
+  room.openingLockedIds = [];
+
+  const nextFirst = room.firstPlayerId === p1.playerId ? p1 : p0;
+  const totalKos = kosByP0 + kosByP1;
+  room.lastEvent = `Turn-1 Clash! (${totalKos} KO, ${res0.leaderDmg}/${res1.leaderDmg} Leader DMG) · Round 2: ${nextFirst.name}'s turn`;
+  startTurn(room, nextFirst.playerId);
+  broadcastRoom(room);
+}
+
 function handleBattleAction(room: RoomState, playerId: string, action: Record<string, unknown>): void {
   if (room.status !== 'PLAYING') return;
   const p0 = room.players[0];
   const p1 = room.players[1];
   if (!p1) return;
-  if (room.activeTurnPlayerId !== playerId) return;
+
+  const isOpening = room.phase === 'OPENING_DEPLOY';
+  if (isOpening) {
+    if (room.openingLockedIds.includes(playerId)) return;
+  } else if (room.activeTurnPlayerId !== playerId) {
+    return;
+  }
 
   const isP0 = p0.playerId === playerId;
   const actor = isP0 ? p0 : p1;
   const target = isP0 ? p1 : p0;
+
+  if (isOpening && action.kind === 'LOCK_OPENING') {
+    room.openingLockedIds.push(playerId);
+    if (room.openingLockedIds.length < 2) {
+      room.lastEvent = `${actor.name} locked in! Waiting for ${target.name} to Lock In & Clash.`;
+      broadcastRoom(room);
+      return;
+    }
+    resolveSimultaneousOpeningClash(room);
+    return;
+  }
 
   if (action.kind === 'PLAY_TO_LANE') {
     const handIdx = Number(action.handIndex);
@@ -790,7 +1002,7 @@ function handleBattleAction(room: RoomState, playerId: string, action: Record<st
     const card = CARD_BY_ID[actor.hand[handIdx]];
     if (!card) return;
     if (serverCardOverrides[card.id]?.disabled) {
-      room.lastEvent = `${card.name} is disabled by live Arena Rules.`;
+      if (!isOpening) room.lastEvent = `${card.name} is disabled by live Arena Rules.`;
       broadcastRoom(room);
       return;
     }
@@ -807,33 +1019,42 @@ function handleBattleAction(room: RoomState, playerId: string, action: Record<st
       if (card.trainerEffect === 'heal_60' && friendly) {
         friendly.hp = Math.min(friendly.maxHp, friendly.hp + 60);
         friendly.burned = false;
-        room.lastEvent = `${actor.name} healed ${CARD_BY_ID[friendly.cardId]?.name} (+60 HP)!`;
+        if (!isOpening) {
+          room.lastEvent = `${actor.name} healed ${CARD_BY_ID[friendly.cardId]?.name} (+60 HP)!`;
+        }
       } else if (card.trainerEffect === 'shield_40' && friendly) {
         friendly.shield += 40;
-        room.lastEvent = `${actor.name} shielded ${CARD_BY_ID[friendly.cardId]?.name} (+40 Shield)!`;
+        if (!isOpening) {
+          room.lastEvent = `${actor.name} shielded ${CARD_BY_ID[friendly.cardId]?.name} (+40 Shield)!`;
+        }
       } else if (card.trainerEffect === 'energy_surge') {
         actor.mana += 2;
-        room.lastEvent = `${actor.name} used Energy Surge (+2⚡)!`;
+        if (!isOpening) room.lastEvent = `${actor.name} used Energy Surge (+2⚡)!`;
       } else if (card.trainerEffect === 'draw_2') {
         drawCard(actor);
         drawCard(actor);
-        room.lastEvent = `${actor.name} drew 2 cards!`;
+        if (!isOpening) room.lastEvent = `${actor.name} drew 2 cards!`;
       } else if (card.trainerEffect === 'revive_basic' && !friendly) {
         const summon = CARD_BY_ID[Math.random() < 0.5 ? 'cinderlynx' : 'tidefin'];
         actor.lanes[laneIdx] = createLaneUnit(summon, actor.cardLevels[summon.id] ?? 1);
-        room.lastEvent = `${actor.name} summoned ${summon.name} in Lane ${laneIdx + 1}!`;
+        if (!isOpening) room.lastEvent = `${actor.name} summoned ${summon.name} in Lane ${laneIdx + 1}!`;
       } else if (card.trainerEffect === 'burn_30') {
-        if (enemy) {
-          enemy.hp = Math.max(0, enemy.hp - 30);
-          enemy.burned = true;
-          if (enemy.hp <= 0) target.lanes[laneIdx] = null;
+        if (isOpening) {
+          actor.pendingOpeningBurns = actor.pendingOpeningBurns ?? [];
+          actor.pendingOpeningBurns.push(laneIdx);
         } else {
-          target.leaderHp = Math.max(0, target.leaderHp - 30);
+          if (enemy) {
+            enemy.hp = Math.max(0, enemy.hp - 30);
+            enemy.burned = true;
+            if (enemy.hp <= 0) target.lanes[laneIdx] = null;
+          } else {
+            target.leaderHp = Math.max(0, target.leaderHp - 30);
+          }
+          room.lastEvent = `${actor.name} blasted Lane ${laneIdx + 1} with ${card.name}!`;
         }
-        room.lastEvent = `${actor.name} blasted Lane ${laneIdx + 1} with ${card.name}!`;
       } else {
         actor.leaderHp = Math.min(actor.maxLeaderHp, actor.leaderHp + 25);
-        room.lastEvent = `${actor.name} used ${card.name} (+25 Leader HP).`;
+        if (!isOpening) room.lastEvent = `${actor.name} used ${card.name} (+25 Leader HP).`;
       }
       broadcastRoom(room);
       return;
@@ -845,7 +1066,9 @@ function handleBattleAction(room: RoomState, playerId: string, action: Record<st
       actor.mana -= cost;
       actor.hand.splice(handIdx, 1);
       actor.lanes[laneIdx] = createLaneUnit(card, lvl);
-      room.lastEvent = `${actor.name} deployed Lv.${lvl} ${card.name} in Lane ${laneIdx + 1}!`;
+      if (!isOpening) {
+        room.lastEvent = `${actor.name} deployed Lv.${lvl} ${card.name} in Lane ${laneIdx + 1}!`;
+      }
       broadcastRoom(room);
       return;
     }
@@ -857,13 +1080,13 @@ function handleBattleAction(room: RoomState, playerId: string, action: Record<st
       evolved.atk += 20;
       evolved.shield = existing.shield + 20;
       actor.lanes[laneIdx] = evolved;
-      room.lastEvent = `${actor.name} EVOLVED into Lv.${lvl} ${card.name}!`;
+      if (!isOpening) room.lastEvent = `${actor.name} EVOLVED into Lv.${lvl} ${card.name}!`;
       broadcastRoom(room);
     }
     return;
   }
 
-  if (action.kind === 'CLASH') {
+  if (!isOpening && action.kind === 'CLASH') {
     let totalLeaderDmg = 0;
     let kos = 0;
 
@@ -934,6 +1157,9 @@ function handleBattleAction(room: RoomState, playerId: string, action: Record<st
 
     room.lastEvent = `${actor.name} Clashed! (${kos} KO, ${totalLeaderDmg} Leader DMG)`;
     room.turnNumber += 1;
+    if (target.playerId === room.firstPlayerId) {
+      room.roundNumber += 1;
+    }
     startTurn(room, target.playerId);
     broadcastRoom(room);
   }
@@ -1724,10 +1950,7 @@ async function startServer() {
               pdId,
               pUid
             );
-            existing.status = 'PLAYING';
-            existing.turnNumber = 1;
-            existing.lastEvent = `Quick Clash started (${existing.weather})!`;
-            startTurn(existing, existing.players[0].playerId);
+            startPvpMatch(existing);
             sess.roomCode = code;
             broadcastRoom(existing);
             return;
@@ -1747,9 +1970,14 @@ async function startServer() {
         const room: RoomState = {
           code,
           status: 'WAITING',
+          phase: 'OPENING_DEPLOY',
           weather,
+          roundNumber: 0,
           turnNumber: 0,
           activeTurnPlayerId: p0.playerId,
+          firstPlayerId: null,
+          secondPlayerId: null,
+          openingLockedIds: [],
           winnerId: null,
           lastEvent: 'Waiting for opponent to join room...',
           players: [p0, null],
@@ -1811,10 +2039,7 @@ async function startServer() {
           pdId,
           pUid
         );
-        room.status = 'PLAYING';
-        room.turnNumber = 1;
-        room.lastEvent = `Opponent joined (${room.weather})!`;
-        startTurn(room, room.players[0].playerId);
+        startPvpMatch(room);
         sess.roomCode = code;
         broadcastRoom(room);
         return;
