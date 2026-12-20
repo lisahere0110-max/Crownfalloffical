@@ -10,6 +10,8 @@ import {
   MAX_CARD_LEVEL,
   STARTER_DECK,
   getElementMultiplier,
+  isSpecialCardId,
+  isEventCardId,
   type ArenaWeather,
   type GameCard,
 } from './src/shared/cards.ts';
@@ -35,6 +37,33 @@ import {
   type TicketStatus,
 } from './src/shared/moderation.ts';
 import { getChristmasWishMail } from './src/shared/seasonal.ts';
+import {
+  GUILD_CREST_BY_ID,
+  GUILD_WAR_DURATION_MS,
+  GUILD_WAR_STAKES,
+  MAX_GUILD_LEVEL,
+  NPC_RIVAL_GUILDS,
+  WAR_BATTLE_SCORES,
+  getGuildLevelDef,
+  getRoleRank,
+  isLeadershipRole,
+  isOfficerRole,
+  normalizeGuildNameKey,
+  normalizeGuildTag,
+  type GuildApplicationRecord,
+  type GuildClientSnapshot,
+  type GuildCrestId,
+  type GuildFeedEntry,
+  type GuildJoinPolicy,
+  type GuildMemberRecord,
+  type GuildRecord,
+  type GuildRole,
+  type GuildSummary,
+  type GuildWarBattleType,
+  type GuildWarChallengeRecord,
+  type GuildWarRecord,
+  type GuildWarStakeTier,
+} from './src/shared/guilds.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
@@ -210,6 +239,386 @@ const ticketSubmitAttempts = new Map<string, { count: number; resetAt: number }>
 const MAX_SERVER_TICKETS = 500;
 let claimedPasscodeHash: { salt: string; hash: string } | null = null;
 const failedLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+// === AUTHORITATIVE SERVER GUILD, TREASURY & 24H GUILD WAR STORE ===
+const GUILD_DB_PATH = path.resolve(process.cwd(), '.crownfall-guilds-db.json');
+const serverGuilds = new Map<string, GuildRecord>();
+const serverGuildApplications = new Map<string, GuildApplicationRecord>();
+const serverGuildWars = new Map<string, GuildWarRecord>();
+const serverGuildChallenges = new Map<string, GuildWarChallengeRecord>();
+const recordedWarMatchKeys = new Set<string>();
+
+function loadGuildStateFromDisk(): void {
+  try {
+    if (!fs.existsSync(GUILD_DB_PATH)) return;
+    const raw = fs.readFileSync(GUILD_DB_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      guilds?: GuildRecord[];
+      applications?: GuildApplicationRecord[];
+      wars?: GuildWarRecord[];
+      challenges?: GuildWarChallengeRecord[];
+    };
+    if (Array.isArray(parsed.guilds)) {
+      for (const g of parsed.guilds) {
+        if (g && g.guildId) serverGuilds.set(g.guildId, g);
+      }
+    }
+    if (Array.isArray(parsed.applications)) {
+      for (const a of parsed.applications) {
+        if (a && a.applicationId) serverGuildApplications.set(a.applicationId, a);
+      }
+    }
+    if (Array.isArray(parsed.wars)) {
+      for (const w of parsed.wars) {
+        if (w && w.warId) serverGuildWars.set(w.warId, w);
+      }
+    }
+    if (Array.isArray(parsed.challenges)) {
+      for (const c of parsed.challenges) {
+        if (c && c.challengeId) serverGuildChallenges.set(c.challengeId, c);
+      }
+    }
+  } catch {
+    // Start cleanly if no snapshot or invalid JSON
+  }
+}
+
+function saveGuildStateToDisk(): void {
+  try {
+    const payload = JSON.stringify({
+      guilds: Array.from(serverGuilds.values()),
+      applications: Array.from(serverGuildApplications.values()).slice(-200),
+      wars: Array.from(serverGuildWars.values()).slice(-100),
+      challenges: Array.from(serverGuildChallenges.values()).slice(-100),
+    });
+    fs.writeFileSync(GUILD_DB_PATH, payload, 'utf8');
+  } catch {
+    // Ignore read-only filesystem or disk quota errors
+  }
+}
+
+loadGuildStateFromDisk();
+
+async function mirrorGuildApplicationToFirestoreRest(appRec: GuildApplicationRecord): Promise<boolean> {
+  if (!FIREBASE_CFG.projectId || !FIREBASE_CFG.apiKey) return false;
+  const dbId = FIREBASE_CFG.firestoreDatabaseId || '(default)';
+  const docName = `projects/${FIREBASE_CFG.projectId}/databases/${dbId}/documents/guild_applications/${appRec.applicationId}`;
+  const fields: Record<string, { stringValue: string }> = {
+    applicationId: { stringValue: appRec.applicationId },
+    applicantUid: { stringValue: appRec.applicantUid },
+    applicantName: { stringValue: appRec.applicantName },
+    guildName: { stringValue: appRec.guildName },
+    guildTag: { stringValue: appRec.guildTag },
+    crestId: { stringValue: appRec.crestId },
+    motto: { stringValue: appRec.motto },
+    joinPolicy: { stringValue: appRec.joinPolicy },
+    status: { stringValue: 'pending' },
+  };
+  if (appRec.discordUserId) fields.discordUserId = { stringValue: appRec.discordUserId };
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_CFG.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents:commit?key=${encodeURIComponent(
+    FIREBASE_CFG.apiKey
+  )}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        writes: [
+          {
+            update: { name: docName, fields },
+            currentDocument: { exists: false },
+            updateTransforms: [
+              { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+              { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+            ],
+          },
+        ],
+      }),
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function appendGuildFeed(
+  guild: GuildRecord,
+  entry: Omit<GuildFeedEntry, 'id' | 'createdAtMs'>
+): void {
+  const item: GuildFeedEntry = {
+    ...entry,
+    id: `gf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    createdAtMs: Date.now(),
+  };
+  guild.feed = [item, ...guild.feed].slice(0, 40);
+  guild.updatedAtMs = Date.now();
+}
+
+function findPlayerGuild(playerUid: string): GuildRecord | null {
+  const clean = playerUid.trim().toUpperCase();
+  if (!clean) return null;
+  for (const g of serverGuilds.values()) {
+    if (g.members.some((m) => m.playerUid.toUpperCase() === clean)) {
+      return g;
+    }
+  }
+  return null;
+}
+
+function toGuildSummary(g: GuildRecord, viewerUid?: string): GuildSummary {
+  const lvDef = getGuildLevelDef(g.level);
+  const leader = g.members.find((m) => m.role === 'leader') ?? g.members[0];
+  return {
+    guildId: g.guildId,
+    name: g.name,
+    tag: g.tag,
+    crestId: g.crestId,
+    motto: g.motto,
+    joinPolicy: g.joinPolicy,
+    level: g.level,
+    maxMembers: lvDef.maxMembers,
+    memberCount: g.members.length,
+    trophies: g.trophies,
+    warsWon: g.warsWon,
+    warsPlayed: g.warsPlayed,
+    treasuryCoins: g.treasury.coins,
+    treasuryShards: g.treasury.shards,
+    leaderName: leader?.name || g.createdByName,
+    inWar: Boolean(g.activeWarId),
+    hasRequestedJoin: viewerUid
+      ? g.joinRequests.some((r) => r.playerUid.toUpperCase() === viewerUid.toUpperCase())
+      : false,
+  };
+}
+
+function syncWarProgressAndSettlement(war: GuildWarRecord, now = Date.now()): boolean {
+  let changed = false;
+
+  if (war.status === 'active' && now >= war.endsAtMs) {
+    war.status = 'completed';
+    if (
+      war.challenger.stars > war.opponent.stars ||
+      (war.challenger.stars === war.opponent.stars &&
+        war.challenger.points > war.opponent.points)
+    ) {
+      war.winnerGuildId = war.challenger.guildId;
+    } else if (
+      war.opponent.stars > war.challenger.stars ||
+      (war.opponent.stars === war.challenger.stars &&
+        war.opponent.points > war.challenger.points)
+    ) {
+      war.winnerGuildId = war.opponent.guildId;
+    } else {
+      war.winnerGuildId = null;
+    }
+
+    // Award full Treasury Wager Pot to winning Guild (or refund both on draw)
+    if (war.totalPotCoins > 0 || war.totalPotShards > 0) {
+      if (war.winnerGuildId) {
+        const winningGuild = serverGuilds.get(war.winnerGuildId);
+        if (winningGuild) {
+          winningGuild.treasury.coins += war.totalPotCoins;
+          winningGuild.treasury.shards += war.totalPotShards;
+          appendGuildFeed(winningGuild, {
+            kind: 'treasury',
+            senderName: 'War Herald',
+            text: `🏆 WAR POT CLAIMED! Received 💰${war.totalPotCoins.toLocaleString()} Coins & 🔷${war.totalPotShards} Shards into Guild Treasury!`,
+          });
+        }
+      } else {
+        // Draw: refund each guild's wager
+        const challengerGuild = serverGuilds.get(war.challenger.guildId);
+        if (challengerGuild) {
+          challengerGuild.treasury.coins += war.wagerCoins;
+          challengerGuild.treasury.shards += war.wagerShards;
+          appendGuildFeed(challengerGuild, {
+            kind: 'treasury',
+            senderName: 'War Herald',
+            text: `🤝 War ended in a Draw. 💰${war.wagerCoins.toLocaleString()} Coins Treasury Wager refunded.`,
+          });
+        }
+        const opponentGuild = serverGuilds.get(war.opponent.guildId);
+        if (opponentGuild && !war.opponent.isNpc) {
+          opponentGuild.treasury.coins += war.wagerCoins;
+          opponentGuild.treasury.shards += war.wagerShards;
+          appendGuildFeed(opponentGuild, {
+            kind: 'treasury',
+            senderName: 'War Herald',
+            text: `🤝 War ended in a Draw. 💰${war.wagerCoins.toLocaleString()} Coins Treasury Wager refunded.`,
+          });
+        }
+      }
+    }
+
+    const updateGuildOutcome = (guildId: string, rivalName: string) => {
+      const g = serverGuilds.get(guildId);
+      if (!g) return;
+      g.warsPlayed += 1;
+      if (g.activeWarId === war.warId) g.activeWarId = null;
+      if (war.winnerGuildId === guildId) {
+        g.warsWon += 1;
+        g.trophies += 35;
+        appendGuildFeed(g, {
+          kind: 'war',
+          senderName: 'War Herald',
+          text: `VICTORY! Defeated ${rivalName} in the 24h Guild War (+35 Trophies). Claim War rewards in the War tab!`,
+        });
+      } else if (war.winnerGuildId === null) {
+        g.trophies += 12;
+        appendGuildFeed(g, {
+          kind: 'war',
+          senderName: 'War Herald',
+          text: `DRAW vs ${rivalName} in the 24h Guild War (+12 Trophies). Claim participation rewards!`,
+        });
+      } else {
+        g.trophies = Math.max(0, g.trophies - 10);
+        appendGuildFeed(g, {
+          kind: 'war',
+          senderName: 'War Herald',
+          text: `24h Guild War ended vs ${rivalName}. Claim participation rewards and prepare for the next clash!`,
+        });
+      }
+    };
+
+    updateGuildOutcome(war.challenger.guildId, war.opponent.guildName);
+    if (!war.opponent.isNpc) {
+      updateGuildOutcome(war.opponent.guildId, war.challenger.guildName);
+    }
+    changed = true;
+  }
+
+  return changed;
+}
+
+function tickChallenges(now = Date.now()): boolean {
+  let changed = false;
+  for (const challenge of serverGuildChallenges.values()) {
+    if (challenge.status === 'pending' && now >= challenge.expiresAtMs) {
+      challenge.status = 'expired';
+      changed = true;
+      const fromGuild = serverGuilds.get(challenge.fromGuildId);
+      if (fromGuild) {
+        fromGuild.treasury.coins += challenge.wagerCoins;
+        fromGuild.treasury.shards += challenge.wagerShards;
+        appendGuildFeed(fromGuild, {
+          kind: 'war',
+          senderName: 'War Herald',
+          text: `War challenge to [${challenge.toGuildTag}] ${challenge.toGuildName} expired without response. 💰${challenge.wagerCoins.toLocaleString()} Coins refunded to Treasury.`,
+        });
+      }
+    }
+  }
+  return changed;
+}
+
+function tickAllGuildWars(): boolean {
+  let anyChanged = false;
+  const now = Date.now();
+  if (tickChallenges(now)) {
+    anyChanged = true;
+  }
+  for (const war of serverGuildWars.values()) {
+    if (syncWarProgressAndSettlement(war, now)) {
+      anyChanged = true;
+    }
+  }
+  if (anyChanged) saveGuildStateToDisk();
+  return anyChanged;
+}
+
+function broadcastGuildSync(guildIds: string[], targetPlayerUid?: string, notice?: string): void {
+  const packet = JSON.stringify({
+    type: 'guild:sync',
+    payload: { guildIds, targetPlayerUid, notice },
+  });
+  for (const [ws, sess] of sessions.entries()) {
+    if (ws.readyState !== WebSocket.OPEN) continue;
+    if (targetPlayerUid && sess.playerUid && sess.playerUid.toUpperCase() === targetPlayerUid.toUpperCase()) {
+      ws.send(packet);
+      continue;
+    }
+    if (guildIds.length > 0 && sess.playerUid) {
+      const g = findPlayerGuild(sess.playerUid);
+      if (g && guildIds.includes(g.guildId)) {
+        ws.send(packet);
+      }
+    }
+  }
+}
+
+function buildGuildClientSnapshot(playerUid?: string): GuildClientSnapshot {
+  tickAllGuildWars();
+  const cleanUid = (playerUid || '').trim().toUpperCase();
+  const myGuild = cleanUid ? findPlayerGuild(cleanUid) : null;
+
+  let myApplication: GuildApplicationRecord | null = null;
+  if (cleanUid) {
+    const apps = Array.from(serverGuildApplications.values())
+      .filter((a) => a.applicantUid.toUpperCase() === cleanUid)
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    myApplication = apps[0] ?? null;
+  }
+
+  const directory = Array.from(serverGuilds.values())
+    .map((g) => toGuildSummary(g, cleanUid))
+    .sort((a, b) => b.trophies - a.trophies || b.level - a.level || b.memberCount - a.memberCount);
+
+  let activeWar: GuildWarRecord | null = null;
+  let recentWars: GuildWarRecord[] = [];
+  let incomingChallenges: GuildWarChallengeRecord[] = [];
+  let outgoingChallenge: GuildWarChallengeRecord | null = null;
+
+  if (myGuild) {
+    if (myGuild.activeWarId) {
+      activeWar = serverGuildWars.get(myGuild.activeWarId) ?? null;
+    }
+    recentWars = Array.from(serverGuildWars.values())
+      .filter(
+        (w) =>
+          (w.challenger.guildId === myGuild.guildId || w.opponent.guildId === myGuild.guildId) &&
+          w.warId !== activeWar?.warId
+      )
+      .sort((a, b) => b.endsAtMs - a.endsAtMs)
+      .slice(0, 6);
+
+    incomingChallenges = Array.from(serverGuildChallenges.values())
+      .filter(
+        (c) =>
+          c.toGuildId === myGuild.guildId &&
+          c.status === 'pending' &&
+          Date.now() < c.expiresAtMs
+      )
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+    const outgoing = Array.from(serverGuildChallenges.values())
+      .filter(
+        (c) =>
+          c.fromGuildId === myGuild.guildId &&
+          c.status === 'pending' &&
+          Date.now() < c.expiresAtMs
+      )
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+    outgoingChallenge = outgoing[0] ?? null;
+  }
+
+  return {
+    myGuild,
+    myApplication,
+    directory,
+    activeWar,
+    recentWars,
+    incomingChallenges,
+    outgoingChallenge,
+  };
+}
 
 function stripWrappingQuotes(value: string): string {
   const trimmed = value.trim();
@@ -1823,6 +2232,1295 @@ async function startServer() {
     } catch {
       res.status(500).json({ error: 'Failed to exchange Discord token.' });
     }
+  });
+
+  // === GUILDS, TREASURY, APPLICATIONS & 24-HOUR GUILD WARS ===
+  app.get('/api/guilds/state', (req, res) => {
+    const playerUid = typeof req.query.playerUid === 'string' ? req.query.playerUid.trim() : '';
+    res.json(buildGuildClientSnapshot(playerUid));
+  });
+
+  app.post('/api/guilds/apply', async (req, res) => {
+    const body = req.body ?? {};
+    const applicantUid = typeof body.playerUid === 'string' ? body.playerUid.trim().toUpperCase() : '';
+    const applicantName =
+      typeof body.playerName === 'string' && body.playerName.trim()
+        ? body.playerName.trim().slice(0, 24)
+        : 'Duelist';
+    const discordUserId =
+      typeof body.discordUserId === 'string' ? body.discordUserId.trim().slice(0, 40) : '';
+
+    if (!isValidPlayerUid(applicantUid)) {
+      res.status(400).json({ error: 'Valid Player UID is required to apply for a Guild.' });
+      return;
+    }
+    if (findActiveBan(applicantName, discordUserId, applicantUid)) {
+      res.status(403).json({ error: 'Suspended players cannot create a Guild.' });
+      return;
+    }
+    if (findPlayerGuild(applicantUid)) {
+      res.status(400).json({ error: 'Leave your current Guild before applying to found a new one.' });
+      return;
+    }
+
+    const existingPending = Array.from(serverGuildApplications.values()).find(
+      (a) => a.applicantUid.toUpperCase() === applicantUid && a.status === 'pending'
+    );
+    if (existingPending) {
+      res.status(400).json({
+        error: `You already have a pending application for [${existingPending.guildTag}] ${existingPending.guildName}. Wait for Moderator approval.`,
+      });
+      return;
+    }
+
+    const guildName = typeof body.guildName === 'string' ? body.guildName.trim().slice(0, 24) : '';
+    const guildTag = normalizeGuildTag(typeof body.guildTag === 'string' ? body.guildTag : '');
+    const motto = typeof body.motto === 'string' ? body.motto.trim().slice(0, 140) : '';
+    const joinPolicy: GuildJoinPolicy = body.joinPolicy === 'request' ? 'request' : 'open';
+    const rawCrest = typeof body.crestId === 'string' ? body.crestId : 'gold_crown';
+    const crestId: GuildCrestId =
+      rawCrest in GUILD_CREST_BY_ID ? (rawCrest as GuildCrestId) : 'gold_crown';
+
+    if (guildName.length < 3 || guildName.length > 24) {
+      res.status(400).json({ error: 'Guild name must be between 3 and 24 characters.' });
+      return;
+    }
+    if (guildTag.length < 3 || guildTag.length > 5) {
+      res.status(400).json({ error: 'Guild tag must be 3–5 letters or numbers.' });
+      return;
+    }
+
+    const nameKey = normalizeGuildNameKey(guildName);
+    for (const g of serverGuilds.values()) {
+      if (normalizeGuildNameKey(g.name) === nameKey) {
+        res.status(400).json({ error: 'A Guild with that name already exists.' });
+        return;
+      }
+      if (g.tag === guildTag) {
+        res.status(400).json({ error: `Guild tag [${guildTag}] is already taken.` });
+        return;
+      }
+    }
+
+    const now = Date.now();
+    const applicationId = `gapp_${now}_${crypto.randomBytes(3).toString('hex')}`;
+    const appRec: GuildApplicationRecord = {
+      applicationId,
+      applicantUid,
+      applicantName,
+      ...(discordUserId ? { discordUserId } : {}),
+      guildName,
+      guildTag,
+      crestId,
+      motto: motto || 'United for Crownfall Wars!',
+      joinPolicy,
+      status: 'pending',
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+
+    serverGuildApplications.set(applicationId, appRec);
+    saveGuildStateToDisk();
+    void mirrorGuildApplicationToFirestoreRest(appRec);
+
+    res.json({ ok: true, application: appRec, snapshot: buildGuildClientSnapshot(applicantUid) });
+  });
+
+  app.post('/api/guilds/:id/join', (req, res) => {
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const playerUid = typeof req.body?.playerUid === 'string' ? req.body.playerUid.trim().toUpperCase() : '';
+    const playerName =
+      typeof req.body?.playerName === 'string' && req.body.playerName.trim()
+        ? req.body.playerName.trim().slice(0, 24)
+        : 'Duelist';
+    const discordUserId =
+      typeof req.body?.discordUserId === 'string' ? req.body.discordUserId.trim().slice(0, 40) : '';
+    const message =
+      typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 100) : '';
+
+    if (!isValidPlayerUid(playerUid)) {
+      res.status(400).json({ error: 'Valid Player UID is required.' });
+      return;
+    }
+    if (findActiveBan(playerName, discordUserId, playerUid)) {
+      res.status(403).json({ error: 'Suspended players cannot join Guilds.' });
+      return;
+    }
+    const existingGuild = findPlayerGuild(playerUid);
+    if (existingGuild) {
+      res.status(400).json({ error: `You are already in [${existingGuild.tag}] ${existingGuild.name}.` });
+      return;
+    }
+
+    const lvDef = getGuildLevelDef(guild.level);
+    if (guild.members.length >= lvDef.maxMembers) {
+      res.status(400).json({ error: `Guild is full (${lvDef.maxMembers}/${lvDef.maxMembers} members).` });
+      return;
+    }
+
+    if (guild.joinPolicy === 'request') {
+      if (guild.joinRequests.some((r) => r.playerUid.toUpperCase() === playerUid)) {
+        res.status(400).json({ error: 'You already sent a join request to this Guild.' });
+        return;
+      }
+      guild.joinRequests = [
+        ...guild.joinRequests.slice(-24),
+        {
+          playerUid,
+          name: playerName,
+          ...(discordUserId ? { discordUserId } : {}),
+          message: message || 'Ready to battle for the Guild!',
+          createdAtMs: Date.now(),
+        },
+      ];
+      guild.updatedAtMs = Date.now();
+      saveGuildStateToDisk();
+      broadcastGuildSync([guild.guildId]);
+      res.json({
+        ok: true,
+        joined: false,
+        requested: true,
+        snapshot: buildGuildClientSnapshot(playerUid),
+      });
+      return;
+    }
+
+    guild.members.push({
+      playerUid,
+      name: playerName,
+      ...(discordUserId ? { discordUserId } : {}),
+      role: 'member',
+      donatedCoins: 0,
+      donatedShards: 0,
+      warPoints: 0,
+      warStars: 0,
+      joinedAtMs: Date.now(),
+    });
+    appendGuildFeed(guild, {
+      kind: 'system',
+      senderName: 'Guild Herald',
+      text: `${playerName} joined the Guild!`,
+    });
+    saveGuildStateToDisk();
+    broadcastGuildSync([guild.guildId], playerUid);
+    res.json({
+      ok: true,
+      joined: true,
+      requested: false,
+      snapshot: buildGuildClientSnapshot(playerUid),
+    });
+  });
+
+  app.post('/api/guilds/:id/leave', (req, res) => {
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const playerUid = typeof req.body?.playerUid === 'string' ? req.body.playerUid.trim().toUpperCase() : '';
+    const idx = guild.members.findIndex((m) => m.playerUid.toUpperCase() === playerUid);
+    if (idx === -1) {
+      res.status(400).json({ error: 'You are not a member of this Guild.' });
+      return;
+    }
+
+    const leaving = guild.members[idx];
+    guild.members.splice(idx, 1);
+
+    if (guild.members.length === 0) {
+      if (guild.activeWarId) {
+        const activeWar = serverGuildWars.get(guild.activeWarId);
+        if (activeWar && activeWar.status === 'active') {
+          activeWar.status = 'completed';
+          activeWar.winnerGuildId =
+            activeWar.challenger.guildId === guild.guildId
+              ? activeWar.opponent.guildId
+              : activeWar.challenger.guildId;
+        }
+      }
+      serverGuilds.delete(guild.guildId);
+      saveGuildStateToDisk();
+      broadcastGuildSync([guild.guildId], playerUid);
+      res.json({ ok: true, disbanded: true, snapshot: buildGuildClientSnapshot(playerUid) });
+      return;
+    }
+
+    if (leaving.role === 'leader') {
+      guild.members.sort((a, b) => getRoleRank(b.role) - getRoleRank(a.role) || a.joinedAtMs - b.joinedAtMs);
+      guild.members[0].role = 'leader';
+      appendGuildFeed(guild, {
+        kind: 'system',
+        senderName: 'Guild Herald',
+        text: `${leaving.name} left the Guild. ${guild.members[0].name} is now the Guild Leader!`,
+      });
+    } else {
+      appendGuildFeed(guild, {
+        kind: 'system',
+        senderName: 'Guild Herald',
+        text: `${leaving.name} left the Guild.`,
+      });
+    }
+
+    saveGuildStateToDisk();
+    broadcastGuildSync([guild.guildId], playerUid);
+    res.json({ ok: true, disbanded: false, snapshot: buildGuildClientSnapshot(playerUid) });
+  });
+
+  app.post('/api/guilds/:id/requests/resolve', (req, res) => {
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const actorUid = typeof req.body?.actorUid === 'string' ? req.body.actorUid.trim().toUpperCase() : '';
+    const targetUid = typeof req.body?.targetUid === 'string' ? req.body.targetUid.trim().toUpperCase() : '';
+    const accept = Boolean(req.body?.accept);
+
+    const actor = guild.members.find((m) => m.playerUid.toUpperCase() === actorUid);
+    if (!actor || !isOfficerRole(actor.role)) {
+      res.status(403).json({ error: 'Only Leader, Co-Leader, or Elder can review join requests.' });
+      return;
+    }
+
+    const reqIdx = guild.joinRequests.findIndex((r) => r.playerUid.toUpperCase() === targetUid);
+    if (reqIdx === -1) {
+      res.status(404).json({ error: 'Join request not found.' });
+      return;
+    }
+
+    const joinReq = guild.joinRequests[reqIdx];
+    guild.joinRequests.splice(reqIdx, 1);
+
+    if (accept) {
+      const lvDef = getGuildLevelDef(guild.level);
+      if (guild.members.length >= lvDef.maxMembers) {
+        res.status(400).json({ error: 'Guild member capacity is full. Upgrade Guild Level first.' });
+        return;
+      }
+      if (!findPlayerGuild(joinReq.playerUid)) {
+        guild.members.push({
+          playerUid: joinReq.playerUid,
+          name: joinReq.name,
+          ...(joinReq.discordUserId ? { discordUserId: joinReq.discordUserId } : {}),
+          role: 'member',
+          donatedCoins: 0,
+          donatedShards: 0,
+          warPoints: 0,
+          warStars: 0,
+          joinedAtMs: Date.now(),
+        });
+        appendGuildFeed(guild, {
+          kind: 'system',
+          senderName: 'Guild Herald',
+          text: `${joinReq.name} was accepted into the Guild by ${actor.name}!`,
+        });
+      }
+    }
+
+    saveGuildStateToDisk();
+    broadcastGuildSync([guild.guildId], joinReq.playerUid);
+    res.json({ ok: true, snapshot: buildGuildClientSnapshot(actorUid) });
+  });
+
+  app.post('/api/guilds/:id/members/role', (req, res) => {
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const actorUid = typeof req.body?.actorUid === 'string' ? req.body.actorUid.trim().toUpperCase() : '';
+    const targetUid = typeof req.body?.targetUid === 'string' ? req.body.targetUid.trim().toUpperCase() : '';
+    const action = typeof req.body?.action === 'string' ? req.body.action : '';
+
+    const actor = guild.members.find((m) => m.playerUid.toUpperCase() === actorUid);
+    const targetIdx = guild.members.findIndex((m) => m.playerUid.toUpperCase() === targetUid);
+    if (!actor || targetIdx === -1) {
+      res.status(404).json({ error: 'Member not found.' });
+      return;
+    }
+    const target = guild.members[targetIdx];
+    if (actor.playerUid === target.playerUid) {
+      res.status(400).json({ error: 'Cannot change your own role here.' });
+      return;
+    }
+    if (getRoleRank(actor.role) <= getRoleRank(target.role) || !isLeadershipRole(actor.role)) {
+      res.status(403).json({ error: 'Insufficient Guild rank for this action.' });
+      return;
+    }
+
+    if (action === 'kick') {
+      guild.members.splice(targetIdx, 1);
+      appendGuildFeed(guild, {
+        kind: 'system',
+        senderName: 'Guild Herald',
+        text: `${target.name} was removed from the Guild by ${actor.name}.`,
+      });
+    } else if (action === 'set_role') {
+      const nextRole = req.body?.role as GuildRole;
+      if (!['co_leader', 'elder', 'member'].includes(nextRole)) {
+        res.status(400).json({ error: 'Invalid target role.' });
+        return;
+      }
+      if (nextRole === 'co_leader' && actor.role !== 'leader') {
+        res.status(403).json({ error: 'Only the Guild Leader can appoint Co-Leaders.' });
+        return;
+      }
+      target.role = nextRole;
+      appendGuildFeed(guild, {
+        kind: 'system',
+        senderName: 'Guild Herald',
+        text: `${target.name} was assigned ${nextRole.replace('_', '-')} by ${actor.name}.`,
+      });
+    } else {
+      res.status(400).json({ error: 'Unsupported member action.' });
+      return;
+    }
+
+    saveGuildStateToDisk();
+    broadcastGuildSync([guild.guildId], target.playerUid);
+    res.json({ ok: true, snapshot: buildGuildClientSnapshot(actorUid) });
+  });
+
+  app.post('/api/guilds/:id/chat', (req, res) => {
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const playerUid = typeof req.body?.playerUid === 'string' ? req.body.playerUid.trim().toUpperCase() : '';
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 180) : '';
+    const member = guild.members.find((m) => m.playerUid.toUpperCase() === playerUid);
+    if (!member) {
+      res.status(403).json({ error: 'Join this Guild to chat.' });
+      return;
+    }
+    if (!text) {
+      res.status(400).json({ error: 'Message cannot be empty.' });
+      return;
+    }
+    if (typeof req.body?.playerName === 'string' && req.body.playerName.trim()) {
+      member.name = req.body.playerName.trim().slice(0, 24);
+    }
+    appendGuildFeed(guild, {
+      kind: 'chat',
+      senderName: member.name,
+      senderRole: member.role,
+      text,
+    });
+    saveGuildStateToDisk();
+    broadcastGuildSync([guild.guildId]);
+    res.json({ ok: true, snapshot: buildGuildClientSnapshot(playerUid) });
+  });
+
+  app.post('/api/guilds/:id/treasury/donate', (req, res) => {
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const playerUid = typeof req.body?.playerUid === 'string' ? req.body.playerUid.trim().toUpperCase() : '';
+    const coins = Math.max(0, Math.min(25000, Math.floor(Number(req.body?.coins) || 0)));
+    const shards = Math.max(0, Math.min(25000, Math.floor(Number(req.body?.shards) || 0)));
+    const member = guild.members.find((m) => m.playerUid.toUpperCase() === playerUid);
+    if (!member) {
+      res.status(403).json({ error: 'Only Guild members can donate to the Treasury.' });
+      return;
+    }
+    if (coins <= 0 && shards <= 0) {
+      res.status(400).json({ error: 'Enter Coins or Shards to donate.' });
+      return;
+    }
+    if (typeof req.body?.playerName === 'string' && req.body.playerName.trim()) {
+      member.name = req.body.playerName.trim().slice(0, 24);
+    }
+
+    guild.treasury.coins += coins;
+    guild.treasury.shards += shards;
+    guild.treasury.totalCoinsDonated += coins;
+    guild.treasury.totalShardsDonated += shards;
+    member.donatedCoins += coins;
+    member.donatedShards += shards;
+
+    const parts: string[] = [];
+    if (coins > 0) parts.push(`${coins} Coins`);
+    if (shards > 0) parts.push(`${shards} Shards`);
+    appendGuildFeed(guild, {
+      kind: 'treasury',
+      senderName: member.name,
+      senderRole: member.role,
+      text: `Donated ${parts.join(' & ')} to the Guild Treasury!`,
+    });
+
+    saveGuildStateToDisk();
+    broadcastGuildSync([guild.guildId]);
+    res.json({ ok: true, coins, shards, snapshot: buildGuildClientSnapshot(playerUid) });
+  });
+
+  app.post('/api/guilds/:id/treasury/upgrade', (req, res) => {
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const actorUid = typeof req.body?.actorUid === 'string' ? req.body.actorUid.trim().toUpperCase() : '';
+    const actor = guild.members.find((m) => m.playerUid.toUpperCase() === actorUid);
+    if (!actor || !isLeadershipRole(actor.role)) {
+      res.status(403).json({ error: 'Only Guild Leader or Co-Leader can upgrade the Guild.' });
+      return;
+    }
+    if (guild.level >= MAX_GUILD_LEVEL) {
+      res.status(400).json({ error: 'Guild is already at Max Level!' });
+      return;
+    }
+    const curDef = getGuildLevelDef(guild.level);
+    if (
+      guild.treasury.coins < curDef.upgradeCostCoins ||
+      guild.treasury.shards < curDef.upgradeCostShards
+    ) {
+      res.status(400).json({
+        error: `Need ${curDef.upgradeCostCoins} Treasury Coins & ${curDef.upgradeCostShards} Shards to reach Level ${guild.level + 1}.`,
+      });
+      return;
+    }
+
+    guild.treasury.coins -= curDef.upgradeCostCoins;
+    guild.treasury.shards -= curDef.upgradeCostShards;
+    guild.level += 1;
+    const nextDef = getGuildLevelDef(guild.level);
+
+    appendGuildFeed(guild, {
+      kind: 'treasury',
+      senderName: actor.name,
+      senderRole: actor.role,
+      text: `Upgraded Guild to Level ${guild.level}! Max Capacity: ${nextDef.maxMembers} · Win Bonus: +${nextDef.bonusWinGold} Coins · War Payout ×${nextDef.warRewardMultiplier}.`,
+    });
+
+    saveGuildStateToDisk();
+    broadcastGuildSync([guild.guildId]);
+    res.json({ ok: true, snapshot: buildGuildClientSnapshot(actorUid) });
+  });
+
+  app.post('/api/guilds/:id/war/challenge', (req, res) => {
+    tickAllGuildWars();
+    const fromGuildId = String(req.params.id || '').trim();
+    const fromGuild = serverGuilds.get(fromGuildId);
+    if (!fromGuild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const actorUid = typeof req.body?.actorUid === 'string' ? req.body.actorUid.trim().toUpperCase() : '';
+    const actor = fromGuild.members.find((m) => m.playerUid.toUpperCase() === actorUid);
+    if (!actor || !isLeadershipRole(actor.role)) {
+      res.status(403).json({ error: 'Only Guild Leader or Co-Leader can challenge rival Guilds to war.' });
+      return;
+    }
+    if (fromGuild.activeWarId) {
+      res.status(400).json({ error: 'Your Guild is already fighting an active Guild War!' });
+      return;
+    }
+
+    // Check if guild already has a pending outgoing challenge
+    const existingOutgoing = Array.from(serverGuildChallenges.values()).find(
+      (c) => c.fromGuildId === fromGuild.guildId && c.status === 'pending' && Date.now() < c.expiresAtMs
+    );
+    if (existingOutgoing) {
+      res.status(400).json({
+        error: `You already have an active challenge sent to [${existingOutgoing.toGuildTag}] ${existingOutgoing.toGuildName}. Cancel it first to challenge a different Guild.`,
+      });
+      return;
+    }
+
+    const targetGuildId = typeof req.body?.targetGuildId === 'string' ? req.body.targetGuildId.trim() : '';
+    const targetGuild = serverGuilds.get(targetGuildId);
+    if (!targetGuild) {
+      res.status(404).json({ error: 'Target rival Guild not found.' });
+      return;
+    }
+    if (targetGuild.guildId === fromGuild.guildId) {
+      res.status(400).json({ error: 'You cannot challenge your own Guild.' });
+      return;
+    }
+    if (targetGuild.activeWarId) {
+      res.status(400).json({ error: `[${targetGuild.tag}] ${targetGuild.name} is currently fighting another war.` });
+      return;
+    }
+
+    const rawWagerCoins = Number(req.body?.wagerCoins ?? 0);
+    const wagerCoins = Math.max(0, Math.floor(Number.isFinite(rawWagerCoins) ? rawWagerCoins : 0));
+    const rawWagerShards = Number(req.body?.wagerShards ?? 0);
+    const wagerShards = Math.max(0, Math.floor(Number.isFinite(rawWagerShards) ? rawWagerShards : 0));
+
+    if (wagerCoins > fromGuild.treasury.coins) {
+      res.status(400).json({
+        error: `Not enough Treasury Coins. Your Treasury has ${fromGuild.treasury.coins.toLocaleString()} Coins (requested ${wagerCoins.toLocaleString()}).`,
+      });
+      return;
+    }
+    if (wagerShards > fromGuild.treasury.shards) {
+      res.status(400).json({
+        error: `Not enough Treasury Shards. Your Treasury has ${fromGuild.treasury.shards.toLocaleString()} Shards (requested ${wagerShards.toLocaleString()}).`,
+      });
+      return;
+    }
+
+    const rawDuration = Number(req.body?.durationHours ?? 24);
+    const durationHours = rawDuration === 12 ? 12 : 24;
+
+    // Escrow challenger wager funds from Treasury
+    fromGuild.treasury.coins -= wagerCoins;
+    fromGuild.treasury.shards -= wagerShards;
+
+    const now = Date.now();
+    const challengeId = `gch_${now}_${crypto.randomBytes(3).toString('hex')}`;
+    const challenge: GuildWarChallengeRecord = {
+      challengeId,
+      fromGuildId: fromGuild.guildId,
+      fromGuildName: fromGuild.name,
+      fromGuildTag: fromGuild.tag,
+      fromCrestId: fromGuild.crestId,
+      fromLeaderName: actor.name,
+      toGuildId: targetGuild.guildId,
+      toGuildName: targetGuild.name,
+      toGuildTag: targetGuild.tag,
+      toCrestId: targetGuild.crestId,
+      wagerCoins,
+      wagerShards,
+      durationHours,
+      status: 'pending',
+      createdAtMs: now,
+      expiresAtMs: now + 48 * 60 * 60 * 1000,
+    };
+
+    serverGuildChallenges.set(challengeId, challenge);
+
+    appendGuildFeed(fromGuild, {
+      kind: 'war',
+      senderName: actor.name,
+      senderRole: actor.role,
+      text: `Challenged [${targetGuild.tag}] ${targetGuild.name} to a ${durationHours}h Guild War with a 💰${wagerCoins.toLocaleString()} Coins Treasury Wager! Waiting for response.`,
+    });
+
+    appendGuildFeed(targetGuild, {
+      kind: 'war',
+      senderName: 'War Herald',
+      text: `⚔️ WAR CHALLENGE RECEIVED! [${fromGuild.tag}] ${fromGuild.name} has challenged your Guild with a 💰${wagerCoins.toLocaleString()} Coins Treasury Wager! Accept or Reject in War Mail tab!`,
+    });
+
+    saveGuildStateToDisk();
+    broadcastGuildSync([fromGuild.guildId, targetGuild.guildId]);
+    res.json({ ok: true, challenge, snapshot: buildGuildClientSnapshot(actorUid) });
+  });
+
+  app.post('/api/guilds/:id/war/challenges/:challengeId/respond', (req, res) => {
+    tickAllGuildWars();
+    const guildId = String(req.params.id || '').trim();
+    const challengeId = String(req.params.challengeId || '').trim();
+    const action = String(req.body?.action || '').trim().toLowerCase(); // 'accept' | 'decline' | 'cancel'
+    const actorUid = typeof req.body?.actorUid === 'string' ? req.body.actorUid.trim().toUpperCase() : '';
+
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const actor = guild.members.find((m) => m.playerUid.toUpperCase() === actorUid);
+    if (!actor || !isLeadershipRole(actor.role)) {
+      res.status(403).json({ error: 'Only Guild Leader or Co-Leader can manage War Challenges.' });
+      return;
+    }
+
+    const challenge = serverGuildChallenges.get(challengeId);
+    if (!challenge || challenge.status !== 'pending') {
+      res.status(404).json({ error: 'Challenge is no longer pending or does not exist.' });
+      return;
+    }
+
+    const fromGuild = serverGuilds.get(challenge.fromGuildId);
+    const toGuild = serverGuilds.get(challenge.toGuildId);
+
+    if (action === 'cancel') {
+      if (guild.guildId !== challenge.fromGuildId) {
+        res.status(403).json({ error: 'Only the challenger Guild can cancel this challenge.' });
+        return;
+      }
+      challenge.status = 'cancelled';
+      // Refund escrowed funds
+      guild.treasury.coins += challenge.wagerCoins;
+      guild.treasury.shards += challenge.wagerShards;
+
+      appendGuildFeed(guild, {
+        kind: 'war',
+        senderName: actor.name,
+        senderRole: actor.role,
+        text: `Cancelled war challenge to [${challenge.toGuildTag}] ${challenge.toGuildName}. 💰${challenge.wagerCoins.toLocaleString()} Coins refunded to Treasury.`,
+      });
+
+      saveGuildStateToDisk();
+      broadcastGuildSync(toGuild ? [guild.guildId, toGuild.guildId] : [guild.guildId]);
+      res.json({ ok: true, snapshot: buildGuildClientSnapshot(actorUid) });
+      return;
+    }
+
+    if (action === 'decline') {
+      if (guild.guildId !== challenge.toGuildId) {
+        res.status(403).json({ error: 'Only the challenged Guild can decline this challenge.' });
+        return;
+      }
+      challenge.status = 'declined';
+      // Refund challenger
+      if (fromGuild) {
+        fromGuild.treasury.coins += challenge.wagerCoins;
+        fromGuild.treasury.shards += challenge.wagerShards;
+        appendGuildFeed(fromGuild, {
+          kind: 'war',
+          senderName: 'War Herald',
+          text: `[${guild.tag}] ${guild.name} declined your war challenge. 💰${challenge.wagerCoins.toLocaleString()} Coins refunded to Treasury.`,
+        });
+      }
+
+      appendGuildFeed(guild, {
+        kind: 'war',
+        senderName: actor.name,
+        senderRole: actor.role,
+        text: `Declined war challenge from [${challenge.fromGuildTag}] ${challenge.fromGuildName}.`,
+      });
+
+      saveGuildStateToDisk();
+      broadcastGuildSync(fromGuild ? [fromGuild.guildId, guild.guildId] : [guild.guildId]);
+      res.json({ ok: true, snapshot: buildGuildClientSnapshot(actorUid) });
+      return;
+    }
+
+    if (action === 'accept') {
+      if (guild.guildId !== challenge.toGuildId) {
+        res.status(403).json({ error: 'Only the challenged Guild can accept this challenge.' });
+        return;
+      }
+      if (!fromGuild) {
+        res.status(400).json({ error: 'Challenger Guild no longer exists.' });
+        return;
+      }
+      if (fromGuild.activeWarId) {
+        res.status(400).json({ error: `[${fromGuild.tag}] ${fromGuild.name} is already in another war.` });
+        return;
+      }
+      if (guild.activeWarId) {
+        res.status(400).json({ error: 'Your Guild is already in an active war.' });
+        return;
+      }
+
+      // Check if target guild has enough treasury to match the wager
+      if (guild.treasury.coins < challenge.wagerCoins || guild.treasury.shards < challenge.wagerShards) {
+        res.status(400).json({
+          error: `Insufficient Guild Treasury funds to match stake! Need ${challenge.wagerCoins.toLocaleString()} Coins & ${challenge.wagerShards} Shards. (Your Treasury has ${guild.treasury.coins.toLocaleString()} Coins). Have members donate first!`,
+        });
+        return;
+      }
+
+      // Deduct target guild's matching stake
+      guild.treasury.coins -= challenge.wagerCoins;
+      guild.treasury.shards -= challenge.wagerShards;
+
+      const now = Date.now();
+      const endsAtMs = now + challenge.durationHours * 60 * 60 * 1000;
+      const warId = `gwar_${now}_${crypto.randomBytes(3).toString('hex')}`;
+      const totalPotCoins = challenge.wagerCoins * 2;
+      const totalPotShards = challenge.wagerShards * 2;
+
+      const memberWinCoins = Math.max(150, Math.round(challenge.wagerCoins * 0.05));
+      const memberWinShards = Math.max(50, Math.round(challenge.wagerShards * 0.05));
+
+      const war: GuildWarRecord = {
+        warId,
+        status: 'active',
+        stakeTier: 'custom_wager',
+        wagerCoins: challenge.wagerCoins,
+        wagerShards: challenge.wagerShards,
+        totalPotCoins,
+        totalPotShards,
+        startedAtMs: now,
+        endsAtMs,
+        stakeCoins: challenge.wagerCoins,
+        stakeShards: challenge.wagerShards,
+        winCoinsPerMember: memberWinCoins,
+        winShardsPerMember: memberWinShards,
+        participationCoins: 50,
+        participationShards: 20,
+        challenger: {
+          guildId: fromGuild.guildId,
+          guildName: fromGuild.name,
+          guildTag: fromGuild.tag,
+          crestId: fromGuild.crestId,
+          guildLevel: fromGuild.level,
+          isNpc: false,
+          stars: 0,
+          points: 0,
+          battlesWon: 0,
+          contributors: {},
+        },
+        opponent: {
+          guildId: guild.guildId,
+          guildName: guild.name,
+          guildTag: guild.tag,
+          crestId: guild.crestId,
+          guildLevel: guild.level,
+          isNpc: false,
+          stars: 0,
+          points: 0,
+          battlesWon: 0,
+          contributors: {},
+        },
+        winnerGuildId: null,
+        claimedByUids: [],
+      };
+
+      serverGuildWars.set(warId, war);
+      fromGuild.activeWarId = warId;
+      guild.activeWarId = warId;
+      challenge.status = 'accepted';
+
+      appendGuildFeed(fromGuild, {
+        kind: 'war',
+        senderName: 'War Herald',
+        text: `⚔️ WAR STARTED! [${guild.tag}] ${guild.name} ACCEPTED your war challenge! Total Pot: 💰${totalPotCoins.toLocaleString()} Coins on the line! Winner takes all into Treasury!`,
+      });
+
+      appendGuildFeed(guild, {
+        kind: 'war',
+        senderName: actor.name,
+        senderRole: actor.role,
+        text: `⚔️ WAR ACCEPTED! 24h War LIVE vs [${fromGuild.tag}] ${fromGuild.name}! Matched 💰${challenge.wagerCoins.toLocaleString()} Coins stake. Total Pot: 💰${totalPotCoins.toLocaleString()} Coins!`,
+      });
+
+      saveGuildStateToDisk();
+      broadcastGuildSync([fromGuild.guildId, guild.guildId]);
+      res.json({ ok: true, war, snapshot: buildGuildClientSnapshot(actorUid) });
+      return;
+    }
+
+    res.status(400).json({ error: `Unknown action: ${action}` });
+  });
+
+  app.post('/api/guilds/:id/war/start', (req, res) => {
+    tickAllGuildWars();
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const actorUid = typeof req.body?.actorUid === 'string' ? req.body.actorUid.trim().toUpperCase() : '';
+    const actor = guild.members.find((m) => m.playerUid.toUpperCase() === actorUid);
+    if (!actor || !isLeadershipRole(actor.role)) {
+      res.status(403).json({ error: 'Only Guild Leader or Co-Leader can declare a 24-Hour Guild War.' });
+      return;
+    }
+    if (guild.activeWarId) {
+      const active = serverGuildWars.get(guild.activeWarId);
+      if (active && active.status === 'active') {
+        res.status(400).json({ error: 'Your Guild is already fighting an active 24-hour Guild War!' });
+        return;
+      }
+      guild.activeWarId = null;
+    }
+
+    const requestedTier = typeof req.body?.stakeTier === 'string' ? req.body.stakeTier : 'standard';
+    const stakeDef =
+      GUILD_WAR_STAKES.find((s) => s.id === (requestedTier as GuildWarStakeTier)) ??
+      GUILD_WAR_STAKES[0];
+
+    if (
+      guild.treasury.coins < stakeDef.treasuryCoinsCost ||
+      guild.treasury.shards < stakeDef.treasuryShardsCost
+    ) {
+      res.status(400).json({
+        error: `Need ${stakeDef.treasuryCoinsCost} Treasury Coins & ${stakeDef.treasuryShardsCost} Shards for ${stakeDef.label}.`,
+      });
+      return;
+    }
+
+    guild.treasury.coins -= stakeDef.treasuryCoinsCost;
+    guild.treasury.shards -= stakeDef.treasuryShardsCost;
+
+    // Look for an eligible peer player Guild not currently in war
+    const peerGuilds = Array.from(serverGuilds.values()).filter(
+      (g) => g.guildId !== guild.guildId && !g.activeWarId
+    );
+    const matchedPeer =
+      peerGuilds.length > 0
+        ? peerGuilds.sort((a, b) => Math.abs(a.level - guild.level) - Math.abs(b.level - guild.level))[0]
+        : null;
+
+    if (!matchedPeer) {
+      guild.treasury.coins += stakeDef.treasuryCoinsCost;
+      guild.treasury.shards += stakeDef.treasuryShardsCost;
+      res.status(400).json({
+        error: 'No rival player Guilds available for war right now. Wait for another player Guild to be created to start a Guild vs Guild War!',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const endsAtMs = now + GUILD_WAR_DURATION_MS;
+    const warId = `gwar_${now}_${crypto.randomBytes(3).toString('hex')}`;
+    const lvDef = getGuildLevelDef(guild.level);
+
+    const war: GuildWarRecord = {
+      warId,
+      status: 'active',
+      stakeTier: stakeDef.id,
+      wagerCoins: stakeDef.treasuryCoinsCost,
+      wagerShards: stakeDef.treasuryShardsCost,
+      totalPotCoins: stakeDef.treasuryCoinsCost * 2,
+      totalPotShards: stakeDef.treasuryShardsCost * 2,
+      startedAtMs: now,
+      endsAtMs,
+      stakeCoins: stakeDef.treasuryCoinsCost,
+      stakeShards: stakeDef.treasuryShardsCost,
+      winCoinsPerMember: Math.round(stakeDef.winCoinsPerMember * lvDef.warRewardMultiplier),
+      winShardsPerMember: Math.round(stakeDef.winShardsPerMember * lvDef.warRewardMultiplier),
+      participationCoins: stakeDef.participationCoins,
+      participationShards: stakeDef.participationShards,
+      challenger: {
+        guildId: guild.guildId,
+        guildName: guild.name,
+        guildTag: guild.tag,
+        crestId: guild.crestId,
+        guildLevel: guild.level,
+        isNpc: false,
+        stars: 0,
+        points: 0,
+        battlesWon: 0,
+        contributors: {},
+      },
+      opponent: {
+        guildId: matchedPeer.guildId,
+        guildName: matchedPeer.name,
+        guildTag: matchedPeer.tag,
+        crestId: matchedPeer.crestId,
+        guildLevel: matchedPeer.level,
+        isNpc: false,
+        stars: 0,
+        points: 0,
+        battlesWon: 0,
+        contributors: {},
+      },
+      winnerGuildId: null,
+      claimedByUids: [],
+    };
+
+    serverGuildWars.set(warId, war);
+    guild.activeWarId = warId;
+    appendGuildFeed(guild, {
+      kind: 'war',
+      senderName: actor.name,
+      senderRole: actor.role,
+      text: `Declared a 24-Hour Guild War vs [${war.opponent.guildTag}] ${war.opponent.guildName} (${stakeDef.label})! Every battle won scores War Points!`,
+    });
+
+    const syncedGuildIds = [guild.guildId];
+    if (matchedPeer) {
+      matchedPeer.activeWarId = warId;
+      appendGuildFeed(matchedPeer, {
+        kind: 'war',
+        senderName: 'War Herald',
+        text: `[${guild.tag}] ${guild.name} challenged your Guild to a 24-Hour Guild War! Win battles now to claim victory!`,
+      });
+      syncedGuildIds.push(matchedPeer.guildId);
+    }
+
+    saveGuildStateToDisk();
+    broadcastGuildSync(syncedGuildIds);
+    res.json({ ok: true, war, snapshot: buildGuildClientSnapshot(actorUid) });
+  });
+
+  app.post('/api/guilds/:id/war/stop', (req, res) => {
+    tickAllGuildWars();
+    const guildId = String(req.params.id || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    const actorUid = typeof req.body?.actorUid === 'string' ? req.body.actorUid.trim().toUpperCase() : '';
+    const actor = guild.members.find((m) => m.playerUid.toUpperCase() === actorUid);
+    if (!actor || !isLeadershipRole(actor.role)) {
+      res.status(403).json({ error: 'Only Guild Leader or Co-Leader can stop an active Guild War.' });
+      return;
+    }
+    if (!guild.activeWarId) {
+      res.status(400).json({ error: 'No active Guild War running.' });
+      return;
+    }
+    const war = serverGuildWars.get(guild.activeWarId);
+    if (!war || war.status !== 'active') {
+      guild.activeWarId = null;
+      res.status(400).json({ error: 'Guild War is not active.' });
+      return;
+    }
+
+    war.status = 'completed';
+    const isChallenger = war.challenger.guildId === guild.guildId;
+    war.winnerGuildId = isChallenger ? war.opponent.guildId : war.challenger.guildId;
+
+    const opponentGuildId = isChallenger ? war.opponent.guildId : war.challenger.guildId;
+    const opponentGuild = serverGuilds.get(opponentGuildId);
+
+    guild.activeWarId = null;
+    if (opponentGuild && opponentGuild.activeWarId === war.warId) {
+      opponentGuild.activeWarId = null;
+    }
+
+    // Award full pot to opponent on surrender
+    if (opponentGuild && (war.totalPotCoins > 0 || war.totalPotShards > 0)) {
+      opponentGuild.treasury.coins += war.totalPotCoins;
+      opponentGuild.treasury.shards += war.totalPotShards;
+      appendGuildFeed(opponentGuild, {
+        kind: 'treasury',
+        senderName: 'War Herald',
+        text: `🏆 Opponent surrendered! 💰${war.totalPotCoins.toLocaleString()} Coins War Pot added to your Guild Treasury!`,
+      });
+    }
+
+    appendGuildFeed(guild, {
+      kind: 'war',
+      senderName: actor.name,
+      senderRole: actor.role,
+      text: `Stopped and surrendered the 24-Hour Guild War early. Opponent declared winner.`,
+    });
+    if (opponentGuild) {
+      appendGuildFeed(opponentGuild, {
+        kind: 'war',
+        senderName: 'War Herald',
+        text: `[${guild.tag}] ${guild.name} surrendered the 24-Hour Guild War! Your Guild wins by default!`,
+      });
+    }
+
+    saveGuildStateToDisk();
+    broadcastGuildSync(opponentGuild ? [guild.guildId, opponentGuild.guildId] : [guild.guildId]);
+    res.json({ ok: true, snapshot: buildGuildClientSnapshot(actorUid) });
+  });
+
+  app.post('/api/guilds/wars/record-win', (req, res) => {
+    tickAllGuildWars();
+    const playerUid = typeof req.body?.playerUid === 'string' ? req.body.playerUid.trim().toUpperCase() : '';
+    const playerName =
+      typeof req.body?.playerName === 'string' && req.body.playerName.trim()
+        ? req.body.playerName.trim().slice(0, 24)
+        : 'Duelist';
+    const rawBattleType = typeof req.body?.battleType === 'string' ? req.body.battleType : 'pvp';
+    const battleType: GuildWarBattleType =
+      rawBattleType in WAR_BATTLE_SCORES ? (rawBattleType as GuildWarBattleType) : 'pvp';
+    const matchKey = typeof req.body?.matchKey === 'string' ? req.body.matchKey.trim().slice(0, 80) : '';
+
+    if (!isValidPlayerUid(playerUid)) {
+      res.status(400).json({ error: 'Valid Player UID required.' });
+      return;
+    }
+
+    const deck = Array.isArray(req.body?.deck) ? req.body.deck : [];
+    const hasSpecialCards = deck.some(
+      (id: unknown) => typeof id === 'string' && (isSpecialCardId(id) || isEventCardId(id))
+    );
+    if (hasSpecialCards) {
+      res.json({
+        ok: true,
+        scored: false,
+        error: 'Special cards and event cards cannot be used in Guild Wars! Remove them from your deck.',
+        snapshot: buildGuildClientSnapshot(playerUid),
+      });
+      return;
+    }
+
+    if (matchKey) {
+      if (recordedWarMatchKeys.has(matchKey)) {
+        res.json({ ok: true, scored: false, duplicate: true, snapshot: buildGuildClientSnapshot(playerUid) });
+        return;
+      }
+      if (recordedWarMatchKeys.size >= 1000) {
+        const first = recordedWarMatchKeys.values().next().value;
+        if (first) recordedWarMatchKeys.delete(first);
+      }
+      recordedWarMatchKeys.add(matchKey);
+    }
+
+    const guild = findPlayerGuild(playerUid);
+    if (!guild || !guild.activeWarId) {
+      res.json({ ok: true, scored: false, snapshot: buildGuildClientSnapshot(playerUid) });
+      return;
+    }
+    const war = serverGuildWars.get(guild.activeWarId);
+    if (!war || war.status !== 'active' || Date.now() >= war.endsAtMs) {
+      res.json({ ok: true, scored: false, snapshot: buildGuildClientSnapshot(playerUid) });
+      return;
+    }
+
+    const side =
+      war.challenger.guildId === guild.guildId
+        ? war.challenger
+        : war.opponent.guildId === guild.guildId
+          ? war.opponent
+          : null;
+    if (!side) {
+      res.json({ ok: true, scored: false, snapshot: buildGuildClientSnapshot(playerUid) });
+      return;
+    }
+
+    const scoreDef = WAR_BATTLE_SCORES[battleType];
+    const existingContrib = side.contributors[playerUid];
+    if (existingContrib && existingContrib.wins >= 30) {
+      res.json({ ok: true, scored: false, capped: true, snapshot: buildGuildClientSnapshot(playerUid) });
+      return;
+    }
+
+    side.stars += scoreDef.stars;
+    side.points += scoreDef.points;
+    side.battlesWon += 1;
+
+    side.contributors[playerUid] = {
+      playerUid,
+      name: playerName,
+      points: (existingContrib?.points ?? 0) + scoreDef.points,
+      stars: (existingContrib?.stars ?? 0) + scoreDef.stars,
+      wins: (existingContrib?.wins ?? 0) + 1,
+    };
+
+    const member = guild.members.find((m) => m.playerUid.toUpperCase() === playerUid);
+    if (member) {
+      member.name = playerName;
+      member.warPoints += scoreDef.points;
+      member.warStars += scoreDef.stars;
+    }
+
+    saveGuildStateToDisk();
+    broadcastGuildSync(
+      war.opponent.isNpc ? [war.challenger.guildId] : [war.challenger.guildId, war.opponent.guildId]
+    );
+    res.json({
+      ok: true,
+      scored: true,
+      starsAdded: scoreDef.stars,
+      pointsAdded: scoreDef.points,
+      battleLabel: scoreDef.label,
+      snapshot: buildGuildClientSnapshot(playerUid),
+    });
+  });
+
+  app.post('/api/guilds/wars/:warId/claim', (req, res) => {
+    tickAllGuildWars();
+    const warId = String(req.params.warId || '').trim();
+    const playerUid = typeof req.body?.playerUid === 'string' ? req.body.playerUid.trim().toUpperCase() : '';
+    const war = serverGuildWars.get(warId);
+    if (!war) {
+      res.status(404).json({ error: 'Guild War not found.' });
+      return;
+    }
+    if (war.status !== 'completed') {
+      res.status(400).json({ error: 'War is still active. Rewards unlock when the 24h timer completes.' });
+      return;
+    }
+    const guild = findPlayerGuild(playerUid);
+    if (
+      !guild ||
+      (guild.guildId !== war.challenger.guildId && guild.guildId !== war.opponent.guildId)
+    ) {
+      res.status(403).json({ error: 'You must belong to one of the participating Guilds.' });
+      return;
+    }
+    if (war.claimedByUids.includes(playerUid)) {
+      res.status(400).json({ error: 'You already claimed rewards for this Guild War.' });
+      return;
+    }
+
+    const won = war.winnerGuildId === guild.guildId;
+    const isTie = war.winnerGuildId === null;
+    const rewardCoins = won
+      ? war.winCoinsPerMember
+      : isTie
+        ? Math.round((war.winCoinsPerMember + war.participationCoins) / 2)
+        : war.participationCoins;
+    const rewardShards = won
+      ? war.winShardsPerMember
+      : isTie
+        ? Math.round((war.winShardsPerMember + war.participationShards) / 2)
+        : war.participationShards;
+
+    war.claimedByUids.push(playerUid);
+    saveGuildStateToDisk();
+    broadcastGuildSync([guild.guildId], playerUid);
+    res.json({
+      ok: true,
+      warId,
+      won,
+      isTie,
+      rewardCoins,
+      rewardShards,
+      snapshot: buildGuildClientSnapshot(playerUid),
+    });
+  });
+
+  // === ADMIN MODERATION HUB: GUILD APPROVALS & DIRECTORY ===
+  app.get('/api/admin/guilds', requireAdminAuth, (_req, res) => {
+    tickAllGuildWars();
+    const applications = Array.from(serverGuildApplications.values()).sort(
+      (a, b) => b.createdAtMs - a.createdAtMs
+    );
+    const guilds = Array.from(serverGuilds.values())
+      .map((g) => toGuildSummary(g))
+      .sort((a, b) => b.trophies - a.trophies || b.level - a.level);
+    const wars = Array.from(serverGuildWars.values())
+      .sort((a, b) => b.startedAtMs - a.startedAtMs)
+      .slice(0, 20);
+    res.json({ applications, guilds, wars });
+  });
+
+  app.post('/api/admin/guilds/applications/:appId/review', requireAdminAuth, (req: AdminRequest, res) => {
+    const appId = String(req.params.appId || '').trim();
+    const application = serverGuildApplications.get(appId);
+    if (!application) {
+      res.status(404).json({ error: 'Guild application not found.' });
+      return;
+    }
+    if (application.status !== 'pending') {
+      res.status(400).json({ error: `Application has already been ${application.status}.` });
+      return;
+    }
+    const decision = req.body?.decision === 'approve' ? 'approve' : req.body?.decision === 'reject' ? 'reject' : null;
+    if (!decision) {
+      res.status(400).json({ error: 'Decision must be "approve" or "reject".' });
+      return;
+    }
+    const adminNote =
+      typeof req.body?.adminNote === 'string' ? req.body.adminNote.trim().slice(0, 240) : '';
+    const reviewer = req.adminActor || 'Moderator';
+    const now = Date.now();
+
+    if (decision === 'reject') {
+      application.status = 'rejected';
+      application.adminNote = adminNote || 'Declined by Moderator.';
+      application.reviewedBy = reviewer;
+      application.updatedAtMs = now;
+      saveGuildStateToDisk();
+      broadcastGuildSync(
+        [],
+        application.applicantUid,
+        `Your Guild application [${application.guildTag}] ${application.guildName} was declined.`
+      );
+      res.json({ ok: true, application, guild: null });
+      return;
+    }
+
+    if (findPlayerGuild(application.applicantUid)) {
+      res.status(400).json({ error: `${application.applicantName} already joined another Guild.` });
+      return;
+    }
+    const nameKey = normalizeGuildNameKey(application.guildName);
+    for (const g of serverGuilds.values()) {
+      if (normalizeGuildNameKey(g.name) === nameKey || g.tag === application.guildTag) {
+        res.status(400).json({
+          error: `Name "${application.guildName}" or tag [${application.guildTag}] is already used by an existing Guild.`,
+        });
+        return;
+      }
+    }
+
+    const guildId = `guild_${now}_${crypto.randomBytes(3).toString('hex')}`;
+    const newGuild: GuildRecord = {
+      guildId,
+      name: application.guildName,
+      tag: application.guildTag,
+      crestId: application.crestId,
+      motto: application.motto,
+      joinPolicy: application.joinPolicy,
+      level: 1,
+      trophies: 100,
+      warsWon: 0,
+      warsPlayed: 0,
+      treasury: {
+        coins: 100,
+        shards: 25,
+        totalCoinsDonated: 0,
+        totalShardsDonated: 0,
+      },
+      members: [
+        {
+          playerUid: application.applicantUid,
+          name: application.applicantName,
+          ...(application.discordUserId ? { discordUserId: application.discordUserId } : {}),
+          role: 'leader',
+          donatedCoins: 0,
+          donatedShards: 0,
+          warPoints: 0,
+          warStars: 0,
+          joinedAtMs: now,
+        },
+      ],
+      joinRequests: [],
+      feed: [
+        {
+          id: `gf_${now}_init`,
+          kind: 'system',
+          senderName: 'Arena Herald',
+          text: `[${application.guildTag}] ${application.guildName} was chartered by ${reviewer}! Starting Vault: 100 Coins & 25 Shards.`,
+          createdAtMs: now,
+        },
+      ],
+      activeWarId: null,
+      createdByUid: application.applicantUid,
+      createdByName: application.applicantName,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+
+    serverGuilds.set(guildId, newGuild);
+    application.status = 'approved';
+    application.adminNote = adminNote || 'Approved by Moderator!';
+    application.reviewedBy = reviewer;
+    application.createdGuildId = guildId;
+    application.updatedAtMs = now;
+    saveGuildStateToDisk();
+
+    broadcastGuildSync(
+      [guildId],
+      application.applicantUid,
+      `Your Guild [${newGuild.tag}] ${newGuild.name} was approved! Welcome, Guild Leader.`
+    );
+    res.json({ ok: true, application, guild: newGuild });
+  });
+
+  app.delete('/api/admin/guilds/:guildId', requireAdminAuth, (req, res) => {
+    const guildId = String(req.params.guildId || '').trim();
+    const guild = serverGuilds.get(guildId);
+    if (!guild) {
+      res.status(404).json({ error: 'Guild not found.' });
+      return;
+    }
+    if (guild.activeWarId) {
+      const war = serverGuildWars.get(guild.activeWarId);
+      if (war && war.status === 'active') {
+        war.status = 'completed';
+        war.winnerGuildId =
+          war.challenger.guildId === guildId ? war.opponent.guildId : war.challenger.guildId;
+      }
+    }
+    const memberUids = guild.members.map((m) => m.playerUid);
+    serverGuilds.delete(guildId);
+    saveGuildStateToDisk();
+    for (const uid of memberUids) {
+      broadcastGuildSync([guildId], uid, `Guild [${guild.tag}] ${guild.name} was disbanded by Moderator.`);
+    }
+    res.json({ ok: true });
   });
 
   if (!isProd) {

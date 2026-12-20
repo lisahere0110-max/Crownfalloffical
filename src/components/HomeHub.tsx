@@ -19,6 +19,7 @@ import {
   Gem,
   Crown,
   User,
+  Shield,
 } from 'lucide-react';
 import {
   ALL_ELEMENTS,
@@ -40,31 +41,46 @@ import {
   isChristmasEventActive,
   isChristmasEventComplete,
 } from '../shared/seasonal';
-import { PlayerSave } from '../lib/storage';
+import {
+  DAILY_REWARD_GOLD,
+  DAILY_REWARD_SHARDS,
+  PlayerSave,
+  canClaimDailyReward,
+} from '../lib/storage';
 import {
   COMPANION_PETS,
   PROFILE_BANNERS,
   PROFILE_FRAMES,
 } from '../shared/moderation';
+import {
+  GuildClientSnapshot,
+  formatWarCountdown,
+  getGuildLevelDef,
+} from '../shared/guilds';
 import { EnergyBadge, TradingCard } from './TradingCard';
 import { CompanionPetArt } from './CompanionPetArt';
+import { GuildCrest } from './GuildCrest';
 import { soundFx } from '../lib/audio';
 
 interface HomeHubProps {
   save: PlayerSave;
-  onNavigate: (tab: 'battle' | 'packs' | 'binder' | 'quests') => void;
+  guildSnapshot?: GuildClientSnapshot | null;
+  onNavigate: (tab: 'battle' | 'packs' | 'binder' | 'quests' | 'guilds') => void;
   onStartTutorial?: () => void;
   onClaimChristmasEvent?: () => void;
   christmasEventActive?: boolean;
+  onClaimDailyReward?: () => void;
   onOpenProfile?: () => void;
 }
 
 export const HomeHub: React.FC<HomeHubProps> = ({
   save,
+  guildSnapshot,
   onNavigate,
   onStartTutorial,
   onClaimChristmasEvent,
   christmasEventActive,
+  onClaimDailyReward,
   onOpenProfile,
 }) => {
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -177,7 +193,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
       eyebrow: 'Special Legend · Emerald Sustain Specialist',
       summaryLabel: 'Top Specialty',
       summary:
-        'Abii excels at staying alive and wearing rivals down with emerald phantom wisps and balanced dark-mystic power.',
+        'Abiiyee excels at staying alive and wearing rivals down with emerald phantom wisps and balanced dark-mystic power.',
       borderClass: 'border-emerald-500/35',
       eyebrowClass: 'text-emerald-300',
       statClass: 'text-emerald-300',
@@ -550,6 +566,122 @@ export const HomeHub: React.FC<HomeHubProps> = ({
               <p className="text-sm font-bold text-emerald-300 mt-0.5">How to Play</p>
             </button>
           </div>
+
+          {/* Daily Reward Strip (+100 Coins & +50 Shards) */}
+          {(() => {
+            const dailyReady = canClaimDailyReward(save.lastDailyRewardDate, eventNow);
+            return (
+              <div
+                className={`rounded-2xl bg-[var(--cf-surface)] border p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 ${
+                  dailyReady ? 'border-amber-400/45' : 'border-[var(--cf-border)]'
+                }`}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Gift className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>Daily Reward</span>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+                    <span className="text-amber-300 font-semibold inline-flex items-center gap-1">
+                      <Coins className="w-3.5 h-3.5" aria-hidden="true" />+{DAILY_REWARD_GOLD} Coins
+                    </span>
+                    <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
+                      <Gem className="w-3.5 h-3.5" aria-hidden="true" />+{DAILY_REWARD_SHARDS} Shards
+                    </span>
+                  </div>
+                </div>
+
+                {dailyReady ? (
+                  <button
+                    type="button"
+                    onClick={() => onClaimDailyReward?.()}
+                    className="min-h-[40px] px-4 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Claim Daily Reward
+                  </button>
+                ) : (
+                  <span className="text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5 shrink-0">
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    Claimed Today
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Guild Hall & 24h Guild War Quick Access */}
+          {(() => {
+            const myGuild = guildSnapshot?.myGuild ?? null;
+            const myApp = guildSnapshot?.myApplication ?? null;
+            const activeWar = guildSnapshot?.activeWar ?? null;
+            const lvDef = myGuild ? getGuildLevelDef(myGuild.level) : null;
+            const remainingMs = activeWar ? Math.max(0, activeWar.endsAtMs - eventNow.getTime()) : 0;
+
+            return (
+              <button
+                type="button"
+                onClick={() => onNavigate('guilds')}
+                className={`w-full rounded-2xl bg-[var(--cf-surface)] border p-3.5 sm:p-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                  activeWar?.status === 'active'
+                    ? 'border-rose-400/45 hover:border-rose-300/70'
+                    : myGuild
+                      ? 'border-amber-400/35 hover:border-amber-300/65'
+                      : 'border-[var(--cf-border)] hover:border-amber-400/40'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  {myGuild ? (
+                    <GuildCrest crestId={myGuild.crestId} size="sm" />
+                  ) : (
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
+                      <Shield className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                  )}
+
+                  <div className="min-w-0 space-y-0.5">
+                    {myGuild && lvDef ? (
+                      <>
+                        <p className="text-xs font-bold text-white truncate">
+                          <span className="font-mono text-amber-300 mr-1.5">[{myGuild.tag}]</span>
+                          {myGuild.name} · Lv.{myGuild.level}
+                        </p>
+                        <p className="text-[11px] text-slate-300 truncate font-mono tabular-nums">
+                          {activeWar?.status === 'active'
+                            ? `WAR LIVE · ${activeWar.challenger.stars}★ vs ${activeWar.opponent.stars}★ · ${formatWarCountdown(remainingMs)}`
+                            : (guildSnapshot?.incomingChallenges && guildSnapshot.incomingChallenges.length > 0)
+                              ? `⚔️ ${guildSnapshot.incomingChallenges.length} War Challenge Received! Tap to Review`
+                              : `Vault: ${myGuild.treasury.coins.toLocaleString()} Coins · ${myGuild.treasury.shards.toLocaleString()} Shards · +${lvDef.bonusWinGold} Win Bonus`}
+                        </p>
+                      </>
+                    ) : myApp?.status === 'pending' ? (
+                      <>
+                        <p className="text-xs font-bold text-amber-200 truncate">
+                          Guild Charter Pending Admin Approval
+                        </p>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          [{myApp.guildTag}] {myApp.guildName} · Tap to view status or browse Guilds
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs font-bold text-white truncate">
+                          Guilds, Treasury &amp; 24-Hour Guild Wars
+                        </p>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          Join a Guild, donate Coins &amp; Shards, or apply to lead your own Guild
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <span className="text-xs font-bold text-amber-300 inline-flex items-center gap-1 shrink-0">
+                  <span>{myGuild ? 'Guild Hall' : 'Explore'}</span>
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                </span>
+              </button>
+            );
+          })()}
         </div>
       </div>
 

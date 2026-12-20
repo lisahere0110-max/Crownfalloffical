@@ -269,7 +269,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
                   Contains all <strong className="text-white">10 Special Cards</strong> (Quincy,
-                  Sara, Mac, Alpha, Rambo, Zyon, Abii, Ken, Pavanai &amp; Ira). Each opening costs{' '}
+                  Sara, Mac, Alpha, Rambo, Zyon, Abiiyee, Ken, Pavanai &amp; Ira). Each opening costs{' '}
                   <strong className="text-fuchsia-300">
                     {SPECIAL_PACK_TOKEN_COST} Special Token
                   </strong>{' '}

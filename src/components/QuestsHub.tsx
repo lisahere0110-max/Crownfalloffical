@@ -13,7 +13,12 @@ import {
   isChristmasEventActive,
   isChristmasEventComplete,
 } from '../shared/seasonal';
-import { PlayerSave } from '../lib/storage';
+import {
+  DAILY_REWARD_GOLD,
+  DAILY_REWARD_SHARDS,
+  PlayerSave,
+  canClaimDailyReward,
+} from '../lib/storage';
 import { soundFx } from '../lib/audio';
 import { type TicketCategory } from '../shared/moderation';
 
@@ -22,6 +27,7 @@ interface QuestsHubProps {
   onClaimQuest: (questId: string, gold: number, shards: number) => void;
   onClaimChristmasEvent?: () => void;
   christmasEventActive?: boolean;
+  onClaimDailyReward?: () => void;
   onRedeemCode: (codeId: string, gold: number, shards: number) => boolean;
   onRenamePlayer: (nextName: string) => void;
   onOpenSupport?: (tab: TicketCategory) => void;
@@ -33,6 +39,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
   onClaimQuest,
   onClaimChristmasEvent,
   christmasEventActive,
+  onClaimDailyReward,
   onRedeemCode,
   onRenamePlayer,
   onOpenSupport,
@@ -334,6 +341,49 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
             </div>
           );
         })()}
+
+      {/* Daily Reward Check-In (+100 Coins & +50 Shards) */}
+      {(() => {
+        const dailyReady = canClaimDailyReward(save.lastDailyRewardDate);
+        return (
+          <div
+            className={`rounded-2xl bg-[var(--cf-surface)] border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 ${
+              dailyReady ? 'border-amber-400/45' : 'border-[var(--cf-border)]'
+            }`}
+          >
+            <div className="space-y-1 min-w-0">
+              <p className="text-sm font-bold text-white inline-flex items-center gap-2">
+                <Gift className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>Daily Reward Check-In</span>
+              </p>
+              <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
+                <span className="text-amber-300 font-semibold inline-flex items-center gap-1">
+                  <Coins className="w-3.5 h-3.5" aria-hidden="true" />+{DAILY_REWARD_GOLD} Coins
+                </span>
+                <span className="text-sky-300 font-semibold inline-flex items-center gap-1">
+                  <Gem className="w-3.5 h-3.5" aria-hidden="true" />+{DAILY_REWARD_SHARDS} Shards
+                </span>
+                <span className="text-slate-400 font-sans">Resets daily at midnight</span>
+              </div>
+            </div>
+
+            {dailyReady ? (
+              <button
+                type="button"
+                onClick={() => onClaimDailyReward?.()}
+                className="min-h-[42px] px-5 rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-xs font-bold hover:bg-[var(--cf-primary-hover)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Claim Daily Reward
+              </button>
+            ) : (
+              <span className="text-xs font-bold text-emerald-300 inline-flex items-center gap-1.5 shrink-0">
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                Claimed Today · Next Reset Tomorrow
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Quests Section */}
       <div className="space-y-3">

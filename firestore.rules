@@ -188,6 +188,146 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidGuildApplicationCreate(data, applicationId) {
+      return data.keys().hasAll([
+          'applicationId',
+          'applicantUid',
+          'applicantName',
+          'guildName',
+          'guildTag',
+          'crestId',
+          'motto',
+          'joinPolicy',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'applicationId',
+          'applicantUid',
+          'applicantName',
+          'discordUserId',
+          'guildName',
+          'guildTag',
+          'crestId',
+          'motto',
+          'joinPolicy',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.applicationId is string && data.applicationId == applicationId && data.applicationId.size() <= 80 && data.applicationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.applicantUid is string && data.applicantUid.size() >= 1 && data.applicantUid.size() <= 40
+        && data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 40
+        && (!('discordUserId' in data) || (data.discordUserId is string && data.discordUserId.size() <= 40))
+        && data.guildName is string && data.guildName.size() >= 3 && data.guildName.size() <= 24
+        && data.guildTag is string && data.guildTag.size() >= 3 && data.guildTag.size() <= 5 && data.guildTag.matches('^[A-Z0-9]{3,5}$')
+        && data.crestId in ['crimson_blade', 'azure_shield', 'gold_crown', 'emerald_stag', 'violet_phoenix', 'obsidian_wolf']
+        && data.motto is string && data.motto.size() <= 140
+        && data.joinPolicy in ['open', 'request']
+        && data.status == 'pending'
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidGuildApplicationUpdate(data) {
+      return data.status in ['pending', 'approved', 'rejected']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 240))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy == request.auth.uid && data.reviewedBy.size() <= 128))
+        && (!('createdGuildId' in data) || (data.createdGuildId is string && data.createdGuildId.size() <= 80 && data.createdGuildId.matches('^[a-zA-Z0-9_\\-]+$')))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidGuildDoc(data, guildId) {
+      return data.keys().hasAll([
+          'guildId',
+          'name',
+          'tag',
+          'crestId',
+          'motto',
+          'joinPolicy',
+          'level',
+          'trophies',
+          'treasuryCoins',
+          'treasuryShards',
+          'memberCount',
+          'createdByUid',
+          'createdByName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'guildId',
+          'name',
+          'tag',
+          'crestId',
+          'motto',
+          'joinPolicy',
+          'level',
+          'trophies',
+          'treasuryCoins',
+          'treasuryShards',
+          'memberCount',
+          'createdByUid',
+          'createdByName',
+          'approvedBy',
+          'updatedAt'
+        ])
+        && data.guildId is string && data.guildId == guildId && data.guildId.size() <= 80 && data.guildId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 24
+        && data.tag is string && data.tag.size() >= 3 && data.tag.size() <= 5
+        && data.crestId is string && data.crestId.size() >= 1 && data.crestId.size() <= 40
+        && data.motto is string && data.motto.size() <= 140
+        && data.joinPolicy in ['open', 'request']
+        && data.level is number && data.level >= 1 && data.level <= 10
+        && data.trophies is number && data.trophies >= 0
+        && data.treasuryCoins is number && data.treasuryCoins >= 0
+        && data.treasuryShards is number && data.treasuryShards >= 0
+        && data.memberCount is number && data.memberCount >= 1 && data.memberCount <= 40
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 40
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 40
+        && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy == request.auth.uid && data.approvedBy.size() <= 128))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidGuildWarDoc(data, warId) {
+      return data.keys().hasAll([
+          'warId',
+          'status',
+          'challengerGuildId',
+          'opponentGuildId',
+          'challengerStars',
+          'opponentStars',
+          'challengerPoints',
+          'opponentPoints',
+          'endsAtMs',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'warId',
+          'status',
+          'challengerGuildId',
+          'opponentGuildId',
+          'challengerStars',
+          'opponentStars',
+          'challengerPoints',
+          'opponentPoints',
+          'winnerGuildId',
+          'endsAtMs',
+          'updatedAt'
+        ])
+        && data.warId is string && data.warId == warId && data.warId.size() <= 80 && data.warId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.status in ['active', 'completed']
+        && data.challengerGuildId is string && data.challengerGuildId.size() >= 1 && data.challengerGuildId.size() <= 80
+        && data.opponentGuildId is string && data.opponentGuildId.size() >= 1 && data.opponentGuildId.size() <= 80
+        && data.challengerStars is number && data.challengerStars >= 0
+        && data.opponentStars is number && data.opponentStars >= 0
+        && data.challengerPoints is number && data.challengerPoints >= 0
+        && data.opponentPoints is number && data.opponentPoints >= 0
+        && (!('winnerGuildId' in data) || (data.winnerGuildId is string && data.winnerGuildId.size() <= 80))
+        && data.endsAtMs is number && data.endsAtMs >= 0
+        && data.updatedAt == request.time;
+    }
+
     match /game_config/{configId} {
       allow get: if configId == 'global';
       allow list: if false;
@@ -301,6 +441,30 @@ service cloud.firestore {
         && isValidModerationTicketUpdate(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'handledBy', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    match /guild_applications/{applicationId} {
+      allow get: if isValidId(applicationId);
+      allow list: if isAdmin() && request.query.limit <= 100;
+      allow create: if isValidId(applicationId) && isValidGuildApplicationCreate(incoming(), applicationId);
+      allow update: if isAdmin() && isValidId(applicationId)
+        && isValidGuildApplicationUpdate(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'createdGuildId', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(applicationId);
+    }
+
+    match /guilds/{guildId} {
+      allow get: if isValidId(guildId);
+      allow list: if request.query.limit <= 100;
+      allow create, update: if isAdmin() && isValidId(guildId) && isValidGuildDoc(incoming(), guildId);
+      allow delete: if isAdmin() && isValidId(guildId);
+    }
+
+    match /guild_wars/{warId} {
+      allow get: if isValidId(warId);
+      allow list: if request.query.limit <= 50;
+      allow create, update: if isAdmin() && isValidId(warId) && isValidGuildWarDoc(incoming(), warId);
+      allow delete: if isAdmin() && isValidId(warId);
     }
   }
 }

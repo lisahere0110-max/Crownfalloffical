@@ -17,6 +17,7 @@ import {
   X,
   Crown,
   Lock,
+  Coins,
 } from 'lucide-react';
 import {
   ALL_ELEMENTS,
@@ -38,11 +39,146 @@ import {
   type PlayerProfileConfig,
   getEffectiveCardStats,
 } from '../shared/moderation';
+import type { GuildWarBattleType } from '../shared/guilds';
 import { EnergyBadge } from './TradingCard';
 import { CompanionPetArt } from './CompanionPetArt';
 import { soundFx } from '../lib/audio';
 
 const MAX_LEADER_HP = 300;
+const MIN_WAGER_COINS = 100;
+
+interface AdaptiveWagerProfile {
+  tierLabel: string;
+  botName: string;
+  botTitle: string;
+  difficulty: 'Normal' | 'Hard' | 'Boss' | 'Master';
+  botLv: number;
+  avgPlayerLv: number;
+  deckSummary: string;
+  deck: string[];
+  usesSmartAi: boolean;
+}
+
+function buildAdaptiveWagerProfile(
+  playerDeck: string[],
+  cardLevels: Record<string, number>
+): AdaptiveWagerProfile {
+  const validIds = playerDeck.filter((id) => Boolean(CARD_BY_ID[id]));
+  const sample = validIds.length > 0 ? validIds : STARTER_DECK;
+  let lvSum = 0;
+  let exOrLegendCount = 0;
+  let stage1Count = 0;
+
+  for (const cid of sample) {
+    const c = CARD_BY_ID[cid];
+    const lv = Math.max(1, Math.min(MAX_CARD_LEVEL, cardLevels[cid] ?? 1));
+    lvSum += lv;
+    if (
+      c?.isEX ||
+      c?.stage === 'Stage 2' ||
+      c?.rarity === 'Obsidian EX' ||
+      c?.rarity === 'Gold Hyper Rare' ||
+      c?.rarity === 'Galaxy Cosmos'
+    ) {
+      exOrLegendCount += 1;
+    } else if (c?.stage === 'Stage 1') {
+      stage1Count += 1;
+    }
+  }
+
+  const avgLv = lvSum / sample.length;
+  const matchedLv = Math.max(1, Math.min(MAX_CARD_LEVEL, Math.round(avgLv)));
+
+  if (avgLv < 1.65 && exOrLegendCount === 0 && stage1Count <= 1) {
+    return {
+      tierLabel: 'Newcomer Mirror',
+      botName: 'Rookie Mirror Bot',
+      botTitle: 'Starter Card Tier · Lv. ' + matchedLv,
+      difficulty: 'Normal',
+      botLv: matchedLv,
+      avgPlayerLv: avgLv,
+      deckSummary: 'Starter & Common Basic Cards',
+      deck: [
+        'cinderlynx',
+        'cinderlynx',
+        'tidefin',
+        'sparkkit',
+        'duskling',
+        'sprouthorn',
+        'starlight-potion',
+        'aegis-barrier',
+      ],
+      usesSmartAi: false,
+    };
+  }
+
+  if (avgLv < 2.65 && exOrLegendCount <= 1) {
+    return {
+      tierLabel: 'Rising Mirror',
+      botName: 'Tactician Mirror Bot',
+      botTitle: 'Balanced Stage 1 Tier · Lv. ' + matchedLv,
+      difficulty: 'Hard',
+      botLv: matchedLv,
+      avgPlayerLv: avgLv,
+      deckSummary: 'Upgraded Stage 1 & Rare Cards',
+      deck: [
+        'cinderlynx',
+        'ignis-drake',
+        'tidefin',
+        'sparkkit',
+        'voltgeist-raijin-ex',
+        'ember-totem',
+        'energy-surge',
+        'starlight-potion',
+      ],
+      usesSmartAi: false,
+    };
+  }
+
+  if (avgLv < 3.8 && exOrLegendCount <= 4) {
+    return {
+      tierLabel: 'Veteran Mirror',
+      botName: 'Elite Mirror Bot',
+      botTitle: 'Veteran EX Tier · Lv. ' + matchedLv,
+      difficulty: 'Boss',
+      botLv: matchedLv,
+      avgPlayerLv: avgLv,
+      deckSummary: 'Stage 1/2 EX & Tactical Trainers',
+      deck: [
+        'duskling',
+        'noctis-umbra-ex',
+        'tidefin',
+        'abyssal-leviathan-ex',
+        'sprouthorn',
+        'verdant-elderwood-ex',
+        'energy-surge',
+        'crownfall-elixir',
+      ],
+      usesSmartAi: true,
+    };
+  }
+
+  return {
+    tierLabel: 'Pro Legend Mirror',
+    botName: 'Apex Mirror Bot',
+    botTitle: 'Pro Legend Tier · Lv. ' + matchedLv,
+    difficulty: 'Master',
+    botLv: matchedLv,
+    avgPlayerLv: avgLv,
+    deckSummary: 'Championship EX & Legend Cards',
+    deck: [
+      'quincy-sovereign',
+      'sara-lumina',
+      'alpha-eclipse',
+      'zyon-stormblade',
+      'duskling',
+      'noctis-umbra-ex',
+      'energy-surge',
+      'starlight-potion',
+    ],
+    usesSmartAi: true,
+  };
+}
 
 interface LaneUnit {
   instanceId: string;
@@ -105,6 +241,7 @@ interface RoomView {
 interface BattleArenaProps {
   playerName: string;
   playerUid: string;
+  playerGold: number;
   isPremium?: boolean;
   profile?: PlayerProfileConfig;
   deck: string[];
@@ -114,7 +251,13 @@ interface BattleArenaProps {
   arenaMasterWins?: number;
   discordInstanceId: string | null;
   discordUserId: string | null;
-  onMatchFinished: (won: boolean, rewardGold: number, challengerId?: string) => void;
+  onSpendGold: (amount: number) => boolean;
+  onMatchFinished: (
+    won: boolean,
+    rewardGold: number,
+    challengerId?: string,
+    battleType?: GuildWarBattleType
+  ) => void;
   onTrackEvolution: () => void;
   onTrackWeaknessHit: () => void;
   onGoToPacks: () => void;
@@ -386,6 +529,7 @@ const ArenaLaneCard: React.FC<{
 export const BattleArena: React.FC<BattleArenaProps> = ({
   playerName,
   playerUid,
+  playerGold,
   isPremium = false,
   profile,
   deck,
@@ -395,6 +539,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   arenaMasterWins = 0,
   discordInstanceId,
   discordUserId,
+  onSpendGold,
   onMatchFinished,
   onTrackEvolution,
   onTrackWeaknessHit,
@@ -402,6 +547,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 }) => {
   const [mode, setMode] = useState<'LOBBY' | 'BOT' | 'PVP'>('LOBBY');
   const [activeBot, setActiveBot] = useState<BotChallenger>(BOT_CHALLENGERS[0]);
+  const [wagerInput, setWagerInput] = useState<number>(MIN_WAGER_COINS);
+  const [activeWager, setActiveWager] = useState<number>(0);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [pvpError, setPvpError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -419,6 +566,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [matchStats, setMatchStats] = useState({ damageDealt: 0, kos: 0, weaknessHits: 0 });
 
   const botFullRef = useRef<PlayerBattleState | null>(null);
+  const activeBotSmartAiRef = useRef<boolean>(false);
   const rewardClaimedRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -433,16 +581,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       rewardClaimedRef.current = true;
       const won = roomView.winnerId === roomView.self.playerId;
       if (won) soundFx.playVictory();
-      const reward = won
-        ? mode === 'BOT'
-          ? activeBot.rewardGold
-          : 150
-        : mode === 'BOT' && activeBot.difficulty === 'Master'
-          ? 65
-          : 50;
-      onMatchFinished(won, reward, mode === 'BOT' && won ? activeBot.id : undefined);
+      const reward =
+        mode === 'BOT' && activeWager > 0
+          ? won
+            ? activeWager * 2
+            : 0
+          : won
+            ? mode === 'BOT'
+              ? activeBot.rewardGold
+              : 150
+            : mode === 'BOT' && activeBot.difficulty === 'Master'
+              ? 65
+              : 50;
+      const challengerId =
+        mode === 'BOT' && won && activeWager === 0 ? activeBot.id : undefined;
+      const battleType: GuildWarBattleType = 'pvp';
+      onMatchFinished(won, reward, challengerId, battleType);
     }
-  }, [roomView, mode, activeBot, onMatchFinished]);
+  }, [roomView, mode, activeBot, activeWager, onMatchFinished]);
 
   const flashPopup = (key: string, text: string) => {
     setLanePopups((prev) => ({ ...prev, [key]: text }));
@@ -458,10 +614,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   // === START SOLO VS CHALLENGER ===
   const startBotMatch = (challenger: BotChallenger) => {
     rewardClaimedRef.current = false;
+    setActiveWager(0);
     setActiveBot(challenger);
     setSelectedHandIdx(null);
     setIsClashing(false);
     setMatchStats({ damageDealt: 0, kos: 0, weaknessHits: 0 });
+    activeBotSmartAiRef.current = challenger.difficulty === 'Master';
 
     const botLvl =
       challenger.difficulty === 'Master'
@@ -500,6 +658,66 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         challenger.difficulty === 'Master'
           ? `Arena Master Vanguard ready (${weather}) — prove your mastery!`
           : `Tap a card below, place it in a lane, then hit CLASH!`,
+      self,
+      opponent: {
+        playerId: bot.playerId,
+        name: bot.name,
+        connected: true,
+        leaderHp: bot.leaderHp,
+        maxLeaderHp: bot.maxLeaderHp,
+        mana: bot.mana,
+        maxMana: bot.maxMana,
+        handCount: bot.hand.length,
+        lanes: bot.lanes,
+      },
+    });
+  };
+
+  // === START ADAPTIVE COIN WAGER BOT MATCH (MIN 100 COINS, BOT MATCHES STAKE) ===
+  const startWagerBotMatch = (rawStake: number) => {
+    const cleanStake = Math.floor(Number(rawStake) || 0);
+    if (cleanStake < MIN_WAGER_COINS || playerGold < cleanStake) return;
+    if (!onSpendGold(cleanStake)) return;
+
+    const adaptive = buildAdaptiveWagerProfile(deck, cardLevels);
+    const wagerBot: BotChallenger = {
+      id: 'wager-mirror-bot',
+      name: adaptive.botName,
+      title: adaptive.botTitle,
+      difficulty: adaptive.difficulty,
+      rewardGold: cleanStake * 2,
+      accent: 'text-amber-300',
+      description: `${adaptive.tierLabel} · ${adaptive.deckSummary}`,
+      deck: adaptive.deck,
+    };
+
+    rewardClaimedRef.current = false;
+    setActiveWager(cleanStake);
+    setActiveBot(wagerBot);
+    setSelectedHandIdx(null);
+    setIsClashing(false);
+    setMatchStats({ damageDealt: 0, kos: 0, weaknessHits: 0 });
+    activeBotSmartAiRef.current = adaptive.usesSmartAi;
+
+    const botLevels: Record<string, number> = {};
+    for (const cid of adaptive.deck) botLevels[cid] = adaptive.botLv;
+
+    const self = initPlayer('local-player', playerName, deck, cardLevels);
+    const bot = initPlayer('bot-ai', wagerBot.name, wagerBot.deck, botLevels);
+    botFullRef.current = bot;
+
+    const weather = ARENA_WEATHERS[Math.floor(Math.random() * ARENA_WEATHERS.length)].id;
+
+    soundFx.playEnergyAttach();
+    setMode('BOT');
+    setRoomView({
+      code: 'WAGER',
+      status: 'PLAYING',
+      weather,
+      turnNumber: 1,
+      activeTurnPlayerId: 'local-player',
+      winnerId: null,
+      lastEvent: `Coin Duel! Pot: ${cleanStake * 2} Coins (${cleanStake} yours + ${cleanStake} Bot) · ${adaptive.tierLabel}`,
       self,
       opponent: {
         playerId: bot.playerId,
@@ -665,7 +883,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       }
     }
 
-    if (activeBot.difficulty === 'Master') {
+    if (activeBot.difficulty === 'Master' || activeBotSmartAiRef.current) {
       // Championship Pro AI: uses Energy Surge, Evolutions, tactical Heals/Shields/Burns, and optimal lane-scoring
       for (let pass = 0; pass < 6; pass += 1) {
         if (workingBot.mana <= 0) break;
@@ -1186,6 +1404,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     wsRef.current?.send(JSON.stringify({ type: 'room:leave' }));
     wsRef.current?.close();
     wsRef.current = null;
+    setActiveWager(0);
     setRoomView(null);
     setMode('LOBBY');
   };
@@ -1360,6 +1579,122 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   {unlocked
                     ? 'Unlimited rematches available anytime.'
                     : 'Defeat Kai, Lyra, and Nox above to unlock.'}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Coin Wager Adaptive Bot Duel (Minimum 100 Coins · Bot Matches Stake & Scales to Your Deck) */}
+        {(() => {
+          const adaptive = buildAdaptiveWagerProfile(deck, cardLevels);
+          const stakeValid =
+            wagerInput >= MIN_WAGER_COINS &&
+            wagerInput <= playerGold &&
+            playerGold >= MIN_WAGER_COINS;
+          const potCoins = Math.max(MIN_WAGER_COINS, wagerInput) * 2;
+          return (
+            <div className="rounded-2xl bg-[var(--cf-surface)] border border-amber-400/40 p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-7 min-w-0 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <span className="text-amber-300 inline-flex items-center gap-1.5 font-bold">
+                    <Coins className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                    Coin Wager Bot Duel
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                  <span className="text-emerald-300 font-mono tabular-nums">
+                    Min {MIN_WAGER_COINS} Coins · 2× Winner Pot
+                  </span>
+                </div>
+
+                <h2
+                  style={{ fontFamily: 'var(--font-display)' }}
+                  className="text-xl sm:text-2xl font-bold text-white"
+                >
+                  Adaptive Coin Challenge ({adaptive.botName})
+                </h2>
+
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Invest at least <strong className="text-amber-300">100 Coins</strong> and the Bot matches your
+                  exact stake into a double pot. The Bot automatically selects cards and levels matching your
+                  active deck—starter cards vs. newcomers, upgraded EX legends vs. pros!
+                </p>
+
+                <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums">
+                  <span className="text-sky-300 font-semibold">
+                    Your Deck Avg: Lv. {adaptive.avgPlayerLv.toFixed(1)}
+                  </span>
+                  <span className="text-amber-300 font-semibold">
+                    Matched Tier: {adaptive.tierLabel}
+                  </span>
+                  <span className="text-slate-300 font-sans">
+                    Bot Uses: {adaptive.deckSummary} (Lv. {adaptive.botLv})
+                  </span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 min-w-0 space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-300 font-semibold">Choose Your Stake</span>
+                  <span className="font-mono tabular-nums text-amber-300 font-bold">
+                    Balance: {playerGold} Coins
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[100, 200, 350, 500].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={playerGold < preset}
+                      onClick={() => setWagerInput(preset)}
+                      className={`min-h-[36px] rounded-xl font-mono tabular-nums text-xs font-bold transition-colors ${
+                        wagerInput === preset
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] text-slate-200 hover:border-amber-400/50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min={MIN_WAGER_COINS}
+                    max={Math.max(MIN_WAGER_COINS, playerGold)}
+                    step={50}
+                    aria-label="Coin wager amount"
+                    value={wagerInput}
+                    onChange={(e) => {
+                      const val = Math.floor(Number(e.target.value) || 0);
+                      setWagerInput(val);
+                    }}
+                    className="w-28 min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-sm font-mono tabular-nums font-bold text-white focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={!stakeValid}
+                    onClick={() => startWagerBotMatch(wagerInput)}
+                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Swords className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {playerGold < MIN_WAGER_COINS
+                        ? `Need ${MIN_WAGER_COINS} Coins`
+                        : !stakeValid
+                          ? 'Invalid Stake'
+                          : `Play for ${potCoins} Pot`}
+                    </span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-400 text-center">
+                  You invest {Math.max(0, wagerInput)} + Bot invests {Math.max(0, wagerInput)} = Winner takes{' '}
+                  {potCoins} Coins.
                 </p>
               </div>
             </div>
@@ -1912,9 +2247,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {roomView.winnerId === self.playerId ? 'You Won the Clash!' : 'Match Finished'}
               </h2>
               <p className="text-xs text-slate-300 mt-1.5">
-                {roomView.winnerId === self.playerId
-                  ? `Reward: +${mode === 'BOT' ? activeBot.rewardGold : 150} Gold & +60 XP!`
-                  : `Reward: +${mode === 'BOT' && activeBot.difficulty === 'Master' ? 65 : 50} Gold & +25 XP.`}
+                {mode === 'BOT' && activeWager > 0
+                  ? roomView.winnerId === self.playerId
+                    ? `You won the ${activeWager * 2} Coin Pot! (+${activeWager} Net Profit & +60 XP)`
+                    : `Bot claimed the ${activeWager * 2} Coin Pot (-${activeWager} Coins · +25 XP).`
+                  : roomView.winnerId === self.playerId
+                    ? `Reward: +${mode === 'BOT' ? activeBot.rewardGold : 150} Gold & +60 XP!`
+                    : `Reward: +${mode === 'BOT' && activeBot.difficulty === 'Master' ? 65 : 50} Gold & +25 XP.`}
               </p>
             </div>
 
@@ -1944,19 +2283,28 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <div className="flex flex-col gap-2.5 pt-2">
               <button
                 type="button"
+                disabled={mode === 'BOT' && activeWager > 0 && playerGold < activeWager}
                 onClick={() => {
                   if (mode === 'BOT') {
-                    startBotMatch(activeBot);
+                    if (activeWager > 0) {
+                      startWagerBotMatch(activeWager);
+                    } else {
+                      startBotMatch(activeBot);
+                    }
                   } else {
                     leaveMatch();
                   }
                 }}
-                className="min-h-[46px] w-full rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-sm font-bold hover:bg-[var(--cf-primary-hover)] cursor-pointer"
+                className="min-h-[46px] w-full rounded-xl bg-[var(--cf-primary)] text-[var(--cf-primary-text)] text-sm font-bold hover:bg-[var(--cf-primary-hover)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
                 {mode === 'BOT'
-                  ? activeBot.difficulty === 'Master'
-                    ? 'Rematch Arena Master'
-                    : 'Rematch'
+                  ? activeWager > 0
+                    ? playerGold < activeWager
+                      ? `Need ${activeWager} Coins to Rematch`
+                      : `Rematch (${activeWager} Coin Stake)`
+                    : activeBot.difficulty === 'Master'
+                      ? 'Rematch Arena Master'
+                      : 'Rematch'
                   : 'Back to Battle Lobby'}
               </button>
               {mode === 'BOT' && (

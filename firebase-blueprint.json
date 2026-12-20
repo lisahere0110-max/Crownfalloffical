@@ -362,6 +362,226 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GuildApplication": {
+      "title": "GuildApplication",
+      "description": "Player application to create a new Guild pending Moderator approval.",
+      "type": "object",
+      "properties": {
+        "applicationId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "applicantUid": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "applicantName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "discordUserId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "guildName": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "guildTag": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^[A-Z0-9]{3,5}$"
+        },
+        "crestId": {
+          "type": "string",
+          "enum": ["crimson_blade", "azure_shield", "gold_crown", "emerald_stag", "violet_phoenix", "obsidian_wolf"]
+        },
+        "motto": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "joinPolicy": {
+          "type": "string",
+          "enum": ["open", "request"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdGuildId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "applicationId",
+        "applicantUid",
+        "applicantName",
+        "guildName",
+        "guildTag",
+        "crestId",
+        "motto",
+        "joinPolicy",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Guild": {
+      "title": "Guild",
+      "description": "Approved player Guild summary including level, trophies, and treasury totals.",
+      "type": "object",
+      "properties": {
+        "guildId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "crestId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "motto": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "joinPolicy": {
+          "type": "string",
+          "enum": ["open", "request"]
+        },
+        "level": {
+          "type": "number"
+        },
+        "trophies": {
+          "type": "number"
+        },
+        "treasuryCoins": {
+          "type": "number"
+        },
+        "treasuryShards": {
+          "type": "number"
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "approvedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "guildId",
+        "name",
+        "tag",
+        "crestId",
+        "motto",
+        "joinPolicy",
+        "level",
+        "trophies",
+        "treasuryCoins",
+        "treasuryShards",
+        "memberCount",
+        "createdByUid",
+        "createdByName",
+        "updatedAt"
+      ]
+    },
+    "GuildWar": {
+      "title": "GuildWar",
+      "description": "24-hour Guild vs Guild war record and final scoreboard.",
+      "type": "object",
+      "properties": {
+        "warId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed"]
+        },
+        "challengerGuildId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "opponentGuildId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "challengerStars": {
+          "type": "number"
+        },
+        "opponentStars": {
+          "type": "number"
+        },
+        "challengerPoints": {
+          "type": "number"
+        },
+        "opponentPoints": {
+          "type": "number"
+        },
+        "winnerGuildId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "endsAtMs": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "warId",
+        "status",
+        "challengerGuildId",
+        "opponentGuildId",
+        "challengerStars",
+        "opponentStars",
+        "challengerPoints",
+        "opponentPoints",
+        "endsAtMs",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -396,6 +616,18 @@
     "/moderation_tickets/{ticketId}": {
       "schema": { "$ref": "#/entities/ModerationTicket" },
       "description": "Player bug reports, player reports, ban appeals, and premium console purchase requests."
+    },
+    "/guild_applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/GuildApplication" },
+      "description": "Player-submitted Guild creation applications pending Moderator approval."
+    },
+    "/guilds/{guildId}": {
+      "schema": { "$ref": "#/entities/Guild" },
+      "description": "Approved Crownfall Guilds with level, trophies, and treasury state."
+    },
+    "/guild_wars/{warId}": {
+      "schema": { "$ref": "#/entities/GuildWar" },
+      "description": "24-hour Guild vs Guild war scoreboards and history."
     }
   }
 }

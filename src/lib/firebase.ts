@@ -40,6 +40,11 @@ import {
   normalizeGrantTargetKey,
   normalizeTargetKey,
 } from '../shared/moderation';
+import {
+  GuildApplicationRecord,
+  GuildRecord,
+  GuildWarRecord,
+} from '../shared/guilds';
 
 export const BOOTSTRAP_OWNER_EMAIL = 'lisahere0110@gmail.com';
 
@@ -869,3 +874,103 @@ export async function deleteModerationTicketFromFirestore(ticketId: string): Pro
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export async function syncGuildApplicationDecisionToFirestore(
+  appRecord: GuildApplicationRecord,
+  guildRecord?: GuildRecord | null
+): Promise<void> {
+  const { uid } = await requireCloudAdmin();
+  const appPath = `guild_applications/${appRecord.applicationId}`;
+  try {
+    await setDoc(
+      doc(db, 'guild_applications', appRecord.applicationId),
+      {
+        applicationId: appRecord.applicationId,
+        applicantUid: appRecord.applicantUid.slice(0, 40),
+        applicantName: appRecord.applicantName.slice(0, 40),
+        ...(appRecord.discordUserId ? { discordUserId: appRecord.discordUserId.slice(0, 40) } : {}),
+        guildName: appRecord.guildName.slice(0, 24),
+        guildTag: appRecord.guildTag.slice(0, 5),
+        crestId: appRecord.crestId,
+        motto: appRecord.motto.slice(0, 140),
+        joinPolicy: appRecord.joinPolicy,
+        status: appRecord.status,
+        adminNote: (appRecord.adminNote || '').slice(0, 240),
+        reviewedBy: uid,
+        ...(appRecord.createdGuildId ? { createdGuildId: appRecord.createdGuildId.slice(0, 80) } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: false }
+    ).catch(async () => {
+      await updateDoc(doc(db, 'guild_applications', appRecord.applicationId), {
+        status: appRecord.status,
+        adminNote: (appRecord.adminNote || '').slice(0, 240),
+        reviewedBy: uid,
+        ...(appRecord.createdGuildId ? { createdGuildId: appRecord.createdGuildId.slice(0, 80) } : {}),
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, appPath);
+  }
+
+  if (guildRecord) {
+    const guildPath = `guilds/${guildRecord.guildId}`;
+    try {
+      await setDoc(doc(db, 'guilds', guildRecord.guildId), {
+        guildId: guildRecord.guildId,
+        name: guildRecord.name.slice(0, 24),
+        tag: guildRecord.tag.slice(0, 5),
+        crestId: guildRecord.crestId,
+        motto: guildRecord.motto.slice(0, 140),
+        joinPolicy: guildRecord.joinPolicy,
+        level: Math.max(1, Math.min(10, guildRecord.level)),
+        trophies: Math.max(0, guildRecord.trophies),
+        treasuryCoins: Math.max(0, guildRecord.treasury.coins),
+        treasuryShards: Math.max(0, guildRecord.treasury.shards),
+        memberCount: Math.max(1, Math.min(40, guildRecord.members.length)),
+        createdByUid: guildRecord.createdByUid.slice(0, 40),
+        createdByName: guildRecord.createdByName.slice(0, 40),
+        approvedBy: uid,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, guildPath);
+    }
+  }
+}
+
+export async function deleteGuildFromFirestore(guildId: string): Promise<void> {
+  await requireCloudAdmin();
+  const cleanId = guildId.trim();
+  const path = `guilds/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'guilds', cleanId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function syncGuildWarSummaryToFirestore(war: GuildWarRecord): Promise<void> {
+  await requireCloudAdmin();
+  const path = `guild_wars/${war.warId}`;
+  try {
+    await setDoc(doc(db, 'guild_wars', war.warId), {
+      warId: war.warId,
+      status: war.status,
+      challengerGuildId: war.challenger.guildId.slice(0, 80),
+      opponentGuildId: war.opponent.guildId.slice(0, 80),
+      challengerStars: Math.max(0, war.challenger.stars),
+      opponentStars: Math.max(0, war.opponent.stars),
+      challengerPoints: Math.max(0, war.challenger.points),
+      opponentPoints: Math.max(0, war.opponent.points),
+      ...(war.winnerGuildId ? { winnerGuildId: war.winnerGuildId.slice(0, 80) } : {}),
+      endsAtMs: war.endsAtMs,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+

@@ -30,6 +30,8 @@ import {
   Bug,
   Flag,
   Scale,
+  Shield,
+  Swords,
 } from 'lucide-react';
 import { BOOSTER_PACKS, CARD_BY_ID, CARD_CATALOG } from '../shared/cards';
 import {
@@ -51,12 +53,21 @@ import {
   normalizeTargetKey,
 } from '../shared/moderation';
 import {
+  GUILD_CREST_BY_ID,
+  GuildApplicationRecord,
+  GuildRecord,
+  GuildSummary,
+  GuildWarRecord,
+  formatWarCountdown,
+} from '../shared/guilds';
+import {
   BOOTSTRAP_OWNER_EMAIL,
   addCloudAdminInFirestore,
   appendAuditLogToFirestore,
   checkIsCloudAdmin,
   deleteCardOverrideFromFirestore,
   deleteGrantFromFirestore,
+  deleteGuildFromFirestore,
   deleteModerationTicketFromFirestore,
   deletePackOverrideFromFirestore,
   fetchAdminDashboardLists,
@@ -71,10 +82,12 @@ import {
   savePackOverrideToFirestore,
   signInAdminWithGoogle,
   signOutAdmin,
+  syncGuildApplicationDecisionToFirestore,
   updateModerationTicketStatusInFirestore,
 } from '../lib/firebase';
+import { GuildCrest } from './GuildCrest';
 
-type AdminTab = 'rooms' | 'broadcasts' | 'balance' | 'grants' | 'inbox';
+type AdminTab = 'rooms' | 'broadcasts' | 'balance' | 'grants' | 'inbox' | 'guilds';
 
 function isRunningInDiscordFrame(): boolean {
   if (typeof window === 'undefined') return false;
@@ -218,6 +231,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [ticketCategoryFilter, setTicketCategoryFilter] = useState<'all' | TicketCategory>('all');
   const [ticketStatusFilter, setTicketStatusFilter] = useState<'all' | TicketStatus>('all');
   const [ticketNoteDrafts, setTicketNoteDrafts] = useState<Record<string, string>>({});
+
+  // Guild Applications, Active Guilds & 24h Wars
+  const [guildApps, setGuildApps] = useState<GuildApplicationRecord[]>([]);
+  const [guildsList, setGuildsList] = useState<GuildSummary[]>([]);
+  const [guildWarsList, setGuildWarsList] = useState<GuildWarRecord[]>([]);
+  const [guildsLoading, setGuildsLoading] = useState(false);
+  const [guildNoteDrafts, setGuildNoteDrafts] = useState<Record<string, string>>({});
+  const [guildBusyId, setGuildBusyId] = useState<string | null>(null);
 
   const grantCardMatches = useMemo(() => {
     const q = grantCardSearch.trim().toLowerCase();
@@ -517,9 +538,124 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     }
   };
 
+  const loadAdminGuilds = useCallback(async () => {
+    if (!adminToken) return;
+    setGuildsLoading(true);
+    try {
+      const res = await fetch('/api/admin/guilds', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (res.status === 401) {
+        onSignOutServer();
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json();
+      setGuildApps(Array.isArray(data.applications) ? data.applications : []);
+      setGuildsList(Array.isArray(data.guilds) ? data.guilds : []);
+      setGuildWarsList(Array.isArray(data.wars) ? data.wars : []);
+    } catch {
+      showToast('err', 'Could not fetch Guild applications and directory.');
+    } finally {
+      setGuildsLoading(false);
+    }
+  }, [adminToken, onSignOutServer]);
+
+  const handleReviewGuildApp = async (
+    appRecord: GuildApplicationRecord,
+    decision: 'approve' | 'reject'
+  ) => {
+    if (!adminToken || guildBusyId) return;
+    const note = (guildNoteDrafts[appRecord.applicationId] ?? '').trim().slice(0, 240);
+    setGuildBusyId(appRecord.applicationId);
+    try {
+      const res = await fetch(
+        `/api/admin/guilds/applications/${encodeURIComponent(appRecord.applicationId)}/review`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ decision, adminNote: note }),
+        }
+      );
+      if (res.status === 401) {
+        onSignOutServer();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to review Guild application.');
+      }
+
+      const updatedApp = data.application as GuildApplicationRecord | undefined;
+      const createdGuild = (data.guild as GuildRecord | null | undefined) ?? null;
+
+      if (isCloudAdminVerified && updatedApp) {
+        void syncGuildApplicationDecisionToFirestore(updatedApp, createdGuild).catch(() => {});
+        void appendAuditLogToFirestore(
+          decision === 'approve' ? 'APPROVE_GUILD' : 'REJECT_GUILD',
+          `[${appRecord.guildTag}] ${appRecord.guildName}`,
+          `Applicant: ${appRecord.applicantName} (${appRecord.applicantUid})${note ? ` · Note: ${note}` : ''}`
+        ).catch(() => {});
+      }
+
+      await loadAdminGuilds();
+      showToast(
+        'ok',
+        decision === 'approve'
+          ? `Approved [${appRecord.guildTag}] ${appRecord.guildName}! ${appRecord.applicantName} is now Leader.`
+          : `Declined Guild application [${appRecord.guildTag}] ${appRecord.guildName}.`
+      );
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Guild review failed.');
+    } finally {
+      setGuildBusyId(null);
+    }
+  };
+
+  const handleDisbandGuild = async (guild: GuildSummary) => {
+    if (!adminToken || guildBusyId) return;
+    setGuildBusyId(guild.guildId);
+    try {
+      const res = await fetch(`/api/admin/guilds/${encodeURIComponent(guild.guildId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (res.status === 401) {
+        onSignOutServer();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to disband Guild.');
+      }
+      if (isCloudAdminVerified) {
+        void deleteGuildFromFirestore(guild.guildId).catch(() => {});
+        void appendAuditLogToFirestore(
+          'DISBAND_GUILD',
+          `[${guild.tag}] ${guild.name}`,
+          `Removed Guild (${guild.guildId})`
+        ).catch(() => {});
+      }
+      await loadAdminGuilds();
+      showToast('ok', `Disbanded Guild [${guild.tag}] ${guild.name}.`);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Failed to disband Guild.');
+    } finally {
+      setGuildBusyId(null);
+    }
+  };
+
   const openTicketCount = useMemo(
     () => ticketsList.filter((t) => t.status === 'open').length,
     [ticketsList]
+  );
+
+  const pendingGuildAppsCount = useMemo(
+    () => guildApps.filter((a) => a.status === 'pending').length,
+    [guildApps]
   );
 
   const filteredTickets = useMemo(() => {
@@ -533,8 +669,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   useEffect(() => {
     if (open && adminToken) {
       void loadRooms();
+      void loadAdminGuilds();
     }
-  }, [open, adminToken, loadRooms]);
+  }, [open, adminToken, loadRooms, loadAdminGuilds]);
 
   useEffect(() => {
     if (open && (adminToken || isCloudAdminVerified)) {
@@ -1441,7 +1578,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               </div>
             )}
 
-            {/* 5 Console Tabs (Fixed Wrapping Bar — no horizontal scroll) */}
+            {/* Console Tabs (Fixed Wrapping Bar — no horizontal scroll) */}
             <div className="px-3 sm:px-6 py-2 border-b border-white/10 bg-[#0E1420] flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -1449,6 +1586,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   { id: 'broadcasts', label: 'Broadcasts', icon: Megaphone },
                   { id: 'balance', label: 'Card & Pack Tuning', icon: Sliders },
                   { id: 'grants', label: 'Grants & Audit Log', icon: Gift },
+                  {
+                    id: 'guilds',
+                    label: pendingGuildAppsCount > 0 ? `Guilds (${pendingGuildAppsCount})` : 'Guilds',
+                    icon: Shield,
+                  },
                   {
                     id: 'inbox',
                     label: openTicketCount > 0 ? `Inbox (${openTicketCount})` : 'Inbox',
@@ -2871,6 +3013,246 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       })}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* === TAB 6: GUILDS APPROVALS & DIRECTORY === */}
+              {activeTab === 'guilds' && (
+                <div className="space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-white inline-flex items-center gap-2">
+                        <Shield className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                        <span>Guild Charters &amp; Registry</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Approve or reject member Guild creation requests, inspect Treasury vaults, and monitor active 24h Wars.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadAdminGuilds()}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#1A2438] text-xs font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 self-start sm:self-center cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${guildsLoading ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>Refresh Guilds</span>
+                    </button>
+                  </div>
+
+                  {/* Pending Guild Creation Applications */}
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                      Pending Creation Applications ({pendingGuildAppsCount})
+                    </h4>
+
+                    {guildApps.filter((a) => a.status === 'pending').length === 0 ? (
+                      <div className="rounded-xl bg-[#0C111B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                        No pending Guild creation applications right now.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {guildApps
+                          .filter((a) => a.status === 'pending')
+                          .map((appItem) => (
+                            <div
+                              key={appItem.applicationId}
+                              className="rounded-xl bg-[#0C111B] border border-amber-400/35 p-4 space-y-3"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <GuildCrest crestId={appItem.crestId} size="sm" />
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-bold text-white truncate">
+                                      <span className="font-mono text-amber-300 mr-1.5">
+                                        [{appItem.guildTag}]
+                                      </span>
+                                      {appItem.guildName}
+                                    </p>
+                                    <p className="text-[11px] text-slate-400">
+                                      {GUILD_CREST_BY_ID[appItem.crestId]?.label ?? appItem.crestId} ·{' '}
+                                      {appItem.joinPolicy === 'open' ? 'Open Join' : 'Request Only'}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <span className="font-mono tabular-nums text-[10px] text-slate-400">
+                                  {new Date(appItem.createdAtMs).toLocaleString()}
+                                </span>
+                              </div>
+
+                              <p className="text-xs text-slate-200 bg-[#141C2E] rounded-lg px-3 py-2 border border-white/5">
+                                “{appItem.motto}”
+                              </p>
+
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                                <span>
+                                  Applicant: <strong className="text-white">{appItem.applicantName}</strong>{' '}
+                                  <code className="text-amber-300">{appItem.applicantUid}</code>
+                                </span>
+                                {appItem.discordUserId && (
+                                  <span>
+                                    Discord: <code className="text-indigo-300">{appItem.discordUserId}</code>
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={240}
+                                  value={guildNoteDrafts[appItem.applicationId] ?? ''}
+                                  onChange={(e) =>
+                                    setGuildNoteDrafts((prev) => ({
+                                      ...prev,
+                                      [appItem.applicationId]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Optional moderator note (shown to applicant)..."
+                                  className="flex-1 min-h-[36px] px-3 rounded-lg bg-[#151D2E] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                                />
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={guildBusyId === appItem.applicationId}
+                                    onClick={() => void handleReviewGuildApp(appItem, 'approve')}
+                                    className="min-h-[36px] px-3.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold hover:bg-emerald-400 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                                  >
+                                    Approve Guild
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={guildBusyId === appItem.applicationId}
+                                    onClick={() => void handleReviewGuildApp(appItem, 'reject')}
+                                    className="min-h-[36px] px-3.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-bold hover:bg-rose-500 hover:text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                                  >
+                                    Reject
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Active Guilds Directory */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    <div className="lg:col-span-7 space-y-2.5">
+                      <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                        Active Guilds ({guildsList.length})
+                      </h4>
+                      {guildsList.length === 0 ? (
+                        <div className="rounded-xl bg-[#0C111B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                          No Guilds created yet.
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {guildsList.map((g) => (
+                            <div
+                              key={g.guildId}
+                              className="rounded-xl bg-[#0C111B] border border-white/10 p-3 flex items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <GuildCrest crestId={g.crestId} size="sm" />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-white truncate">
+                                    <span className="font-mono text-amber-300 mr-1.5">[{g.tag}]</span>
+                                    {g.name} · Lv.{g.level}
+                                  </p>
+                                  <p className="text-[11px] text-slate-400 font-mono tabular-nums truncate">
+                                    Leader: {g.leaderName} · {g.memberCount}/{g.maxMembers} Members · Vault:{' '}
+                                    {g.treasuryCoins}G / {g.treasuryShards}S · {g.warsWon}W
+                                  </p>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={guildBusyId === g.guildId}
+                                onClick={() => void handleDisbandGuild(g)}
+                                className="min-h-[32px] px-2.5 rounded-lg bg-rose-500/15 border border-rose-400/35 text-rose-200 hover:bg-rose-500 hover:text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                              >
+                                Disband
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="lg:col-span-5 space-y-2.5">
+                      <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                        Recent 24h Guild Wars ({guildWarsList.length})
+                      </h4>
+                      {guildWarsList.length === 0 ? (
+                        <div className="rounded-xl bg-[#0C111B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                          No Guild Wars recorded yet.
+                        </div>
+                      ) : (
+                        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                          {guildWarsList.map((w) => (
+                            <div
+                              key={w.warId}
+                              className="rounded-xl bg-[#0C111B] border border-white/10 p-3 text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-white truncate flex items-center gap-1.5">
+                                  <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+                                  [{w.challenger.guildTag}] vs [{w.opponent.guildTag}]
+                                </span>
+                                <span
+                                  className={`text-[10px] font-bold uppercase ${
+                                    w.status === 'active' ? 'text-amber-300' : 'text-emerald-300'
+                                  }`}
+                                >
+                                  {w.status === 'active'
+                                    ? formatWarCountdown(w.endsAtMs - Date.now())
+                                    : 'Ended'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                                Score: {w.challenger.stars}★ ({w.challenger.points} pts) — {w.opponent.stars}★ (
+                                {w.opponent.points} pts)
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {guildApps.filter((a) => a.status !== 'pending').length > 0 && (
+                        <div className="pt-2 space-y-1.5">
+                          <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                            Past Decisions
+                          </h4>
+                          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                            {guildApps
+                              .filter((a) => a.status !== 'pending')
+                              .slice(0, 12)
+                              .map((a) => (
+                                <div
+                                  key={a.applicationId}
+                                  className="rounded-lg bg-[#0C111B] border border-white/10 px-3 py-2 text-[11px] flex items-center justify-between gap-2"
+                                >
+                                  <span className="text-slate-200 truncate">
+                                    [{a.guildTag}] {a.guildName} · {a.applicantName}
+                                  </span>
+                                  <span
+                                    className={`font-bold uppercase shrink-0 ${
+                                      a.status === 'approved' ? 'text-emerald-300' : 'text-rose-300'
+                                    }`}
+                                  >
+                                    {a.status}
+                                  </span>
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

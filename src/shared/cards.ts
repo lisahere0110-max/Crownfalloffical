@@ -993,7 +993,7 @@ export const LEGENDARY_DARK_CARDS: GameCard[] = [
   {
     id: 'abii-phantom',
     kind: 'Creature',
-    name: 'Abii',
+    name: 'Abiiyee',
     stage: 'Basic',
     isEX: true,
     hp: 340,

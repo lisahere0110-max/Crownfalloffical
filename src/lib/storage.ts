@@ -23,6 +23,20 @@ import { type ChristmasEventProgressState } from '../shared/seasonal';
 
 const STORAGE_KEY = 'crownfall_save_v3';
 
+export const DAILY_REWARD_GOLD = 100;
+export const DAILY_REWARD_SHARDS = 50;
+
+export function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function canClaimDailyReward(lastDateKey: string | null, date = new Date()): boolean {
+  return lastDateKey !== getLocalDateKey(date);
+}
+
 export interface PlayerSave {
   playerUid: string;
   playerName: string;
@@ -42,6 +56,7 @@ export interface PlayerSave {
   mailbox: PlayerGrantRecord[];
   defeatedBosses: string[];
   arenaMasterWins: number;
+  lastDailyRewardDate: string | null;
   soundOn: boolean;
   hasCompletedWelcome: boolean;
   hasCompletedTutorial: boolean;
@@ -52,6 +67,9 @@ export interface PlayerSave {
   decks: [string[], string[]];
   activeDeckIdx: 0 | 1;
   christmasEvent: ChristmasEventProgressState;
+  guildId: string | null;
+  guildAppId: string | null;
+  claimedWarIds: string[];
 }
 
 export function loadPlayerSave(): PlayerSave {
@@ -74,6 +92,7 @@ export function loadPlayerSave(): PlayerSave {
     mailbox: [],
     defeatedBosses: [],
     arenaMasterWins: 0,
+    lastDailyRewardDate: null,
     soundOn: true,
     hasCompletedWelcome: false,
     hasCompletedTutorial: false,
@@ -89,6 +108,9 @@ export function loadPlayerSave(): PlayerSave {
       weaknessHits: 0,
       claimed: false,
     },
+    guildId: null,
+    guildAppId: null,
+    claimedWarIds: [],
   };
 
   if (typeof window === 'undefined') return defaults;
@@ -228,6 +250,11 @@ export function loadPlayerSave(): PlayerSave {
         typeof parsed.arenaMasterWins === 'number' && parsed.arenaMasterWins >= 0
           ? Math.floor(parsed.arenaMasterWins)
           : 0,
+      lastDailyRewardDate:
+        typeof parsed.lastDailyRewardDate === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastDailyRewardDate)
+          ? parsed.lastDailyRewardDate
+          : null,
       soundOn: typeof parsed.soundOn === 'boolean' ? parsed.soundOn : true,
       hasCompletedWelcome:
         typeof parsed.hasCompletedWelcome === 'boolean'
@@ -270,6 +297,14 @@ export function loadPlayerSave(): PlayerSave {
               claimed: Boolean(parsed.christmasEvent.claimed),
             }
           : defaults.christmasEvent,
+      guildId: typeof parsed.guildId === 'string' && parsed.guildId.trim() ? parsed.guildId.trim() : null,
+      guildAppId:
+        typeof parsed.guildAppId === 'string' && parsed.guildAppId.trim()
+          ? parsed.guildAppId.trim()
+          : null,
+      claimedWarIds: Array.isArray(parsed.claimedWarIds)
+        ? parsed.claimedWarIds.filter((id): id is string => typeof id === 'string').slice(0, 60)
+        : [],
     };
   } catch {
     return defaults;

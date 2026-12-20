@@ -22,6 +22,7 @@ import {
   Crown,
   LifeBuoy,
   User as UserIcon,
+  Shield,
 } from 'lucide-react';
 import {
   ARENA_MASTER_BOT,
@@ -43,7 +44,20 @@ import {
   TicketCategory,
   isBanCurrentlyActive,
 } from './shared/moderation';
-import { loadPlayerSave, savePlayerData, PlayerSave } from './lib/storage';
+import {
+  GuildClientSnapshot,
+  GuildWarBattleType,
+  getGuildLevelDef,
+} from './shared/guilds';
+import {
+  DAILY_REWARD_GOLD,
+  DAILY_REWARD_SHARDS,
+  canClaimDailyReward,
+  getLocalDateKey,
+  loadPlayerSave,
+  savePlayerData,
+  PlayerSave,
+} from './lib/storage';
 import { soundFx } from './lib/audio';
 import { initDiscordActivity, DiscordEnvironment } from './lib/discord';
 import {
@@ -58,6 +72,7 @@ import { BattleArena } from './components/BattleArena';
 import { PackOpener } from './components/PackOpener';
 import { BinderDeckBuilder } from './components/BinderDeckBuilder';
 import { QuestsHub } from './components/QuestsHub';
+import { GuildsHub } from './components/GuildsHub';
 import { DiscordGuideModal } from './components/DiscordGuideModal';
 import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
@@ -77,7 +92,7 @@ import {
   isChristmasThemeActive,
 } from './shared/seasonal';
 
-type AppTab = 'home' | 'battle' | 'packs' | 'binder' | 'quests';
+type AppTab = 'home' | 'battle' | 'packs' | 'binder' | 'quests' | 'guilds';
 
 class ConsoleErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -151,6 +166,18 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminActor, setAdminActor] = useState<string | null>(null);
+
+  // Guild & 24h Guild War Live Snapshot
+  const [guildSnapshot, setGuildSnapshot] = useState<GuildClientSnapshot>({
+    myGuild: null,
+    myApplication: null,
+    directory: [],
+    activeWar: null,
+    recentWars: [],
+    incomingChallenges: [],
+    outgoingChallenge: null,
+  });
+  const [guildsLoading, setGuildsLoading] = useState(false);
 
   const globalWsRef = useRef<WebSocket | null>(null);
   const titlePressTimerRef = useRef<number | null>(null);
@@ -550,9 +577,48 @@ export default function App() {
     }
   }, [save.playerName, save.playerUid, discordEnv.discordUserId, claimGrantsIfNew]);
 
+  const applyGuildSnapshot = useCallback((next: GuildClientSnapshot) => {
+    setGuildSnapshot(next);
+    setSave((prev) => {
+      const nextGuildId = next.myGuild?.guildId ?? null;
+      const nextAppId = next.myApplication?.applicationId ?? null;
+      if (prev.guildId === nextGuildId && prev.guildAppId === nextAppId) return prev;
+      return {
+        ...prev,
+        guildId: nextGuildId,
+        guildAppId: nextAppId,
+      };
+    });
+  }, []);
+
+  const fetchGuildSnapshot = useCallback(async () => {
+    setGuildsLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        playerUid: save.playerUid,
+      });
+      const res = await fetch(`/api/guilds/state?${qs.toString()}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as GuildClientSnapshot;
+      applyGuildSnapshot(data);
+    } catch {
+      // Ignore transient network hiccup
+    } finally {
+      setGuildsLoading(false);
+    }
+  }, [save.playerUid, applyGuildSnapshot]);
+
   useEffect(() => {
     void checkPlayerModerationStatus();
-  }, [checkPlayerModerationStatus]);
+    void fetchGuildSnapshot();
+  }, [checkPlayerModerationStatus, fetchGuildSnapshot]);
+
+  // Refresh Guild state when opening Guilds tab
+  useEffect(() => {
+    if (activeTab === 'guilds') {
+      void fetchGuildSnapshot();
+    }
+  }, [activeTab, fetchGuildSnapshot]);
 
   // Instant mail refresh whenever player opens Mailbox
   useEffect(() => {
@@ -645,6 +711,19 @@ export default function App() {
             setToastNotice(msg.payload?.reason || 'Removed from live match by Moderator.');
           } else if (msg.type === 'admin:grant' && msg.payload) {
             claimGrantsIfNew([msg.payload as PlayerGrantRecord]);
+          } else if (msg.type === 'guild:sync') {
+            const targetUid =
+              typeof msg.payload?.targetPlayerUid === 'string'
+                ? msg.payload.targetPlayerUid.trim().toUpperCase()
+                : '';
+            const notice = typeof msg.payload?.notice === 'string' ? msg.payload.notice : '';
+            if (
+              notice &&
+              (!targetUid || targetUid === playerIdentityRef.current.playerUid.toUpperCase())
+            ) {
+              setToastNotice(notice);
+            }
+            void fetchGuildSnapshot();
           }
         } catch {
           // Ignore malformed packets
@@ -670,6 +749,7 @@ export default function App() {
           connect();
         }
         void checkPlayerModerationStatus();
+        void fetchGuildSnapshot();
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -681,7 +761,7 @@ export default function App() {
       globalWsRef.current?.close();
       globalWsRef.current = null;
     };
-  }, [claimGrantsIfNew, checkPlayerModerationStatus]);
+  }, [claimGrantsIfNew, checkPlayerModerationStatus, fetchGuildSnapshot]);
 
   // Re-identify when player renames or Discord ID loads
   useEffect(() => {
@@ -758,12 +838,20 @@ export default function App() {
     });
   };
 
-  const handleMatchFinished = (won: boolean, rewardGold: number, challengerId?: string) => {
+  const handleMatchFinished = (
+    won: boolean,
+    rewardGold: number,
+    challengerId?: string,
+    battleType: GuildWarBattleType = 'pvp'
+  ) => {
     const eventLive = isChristmasEventActive(new Date());
     const isArenaMaster = challengerId === ARENA_MASTER_BOT.id;
+    const myGuild = guildSnapshot.myGuild;
+    const guildWinBonus = won && myGuild ? getGuildLevelDef(myGuild.level).bonusWinGold : 0;
+
     setSave((prev) => ({
       ...prev,
-      gold: prev.gold + rewardGold,
+      gold: prev.gold + rewardGold + guildWinBonus,
       xp: prev.xp + (won ? 60 : 25),
       wins: prev.wins + (won ? 1 : 0),
       losses: prev.losses + (won ? 0 : 1),
@@ -781,6 +869,67 @@ export default function App() {
             }
           : prev.christmasEvent,
     }));
+
+    if (won && myGuild && guildSnapshot.activeWar?.status === 'active') {
+      const matchKey = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      void fetch('/api/guilds/wars/record-win', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerUid: save.playerUid,
+          playerName: save.playerName,
+          battleType,
+          matchKey,
+          deck: save.decks[save.activeDeckIdx],
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.snapshot) {
+            applyGuildSnapshot(data.snapshot as GuildClientSnapshot);
+          }
+          if (data?.error) {
+            setToastNotice(data.error);
+          } else if (data?.scored) {
+            setToastNotice(
+              `War Victory for [${myGuild.tag}]! +${data.starsAdded}★ / +${data.pointsAdded} War Pts${
+                guildWinBonus > 0 ? ` (+${guildWinBonus} Guild Bonus Coins)` : ''
+              }`
+            );
+          } else if (guildWinBonus > 0) {
+            setToastNotice(`[${myGuild.tag}] Lv.${myGuild.level} Guild Perk: +${guildWinBonus} Bonus Coins!`);
+          }
+        })
+        .catch(() => {});
+    } else if (won && guildWinBonus > 0 && myGuild) {
+      setToastNotice(`[${myGuild.tag}] Lv.${myGuild.level} Guild Perk: +${guildWinBonus} Bonus Coins!`);
+    }
+  };
+
+  const handleSpendGuildCurrencies = (coins: number, shards: number) => {
+    const c = Math.max(0, Math.floor(coins));
+    const s = Math.max(0, Math.floor(shards));
+    if (c === 0 && s === 0) return;
+    setSave((prev) => ({
+      ...prev,
+      gold: Math.max(0, prev.gold - c),
+      shards: Math.max(0, prev.shards - s),
+    }));
+  };
+
+  const handleReceiveWarReward = (warId: string, coins: number, shards: number) => {
+    const c = Math.max(0, Math.floor(coins));
+    const s = Math.max(0, Math.floor(shards));
+    setSave((prev) => {
+      if (prev.claimedWarIds.includes(warId)) return prev;
+      return {
+        ...prev,
+        gold: prev.gold + c,
+        shards: prev.shards + s,
+        claimedWarIds: [...prev.claimedWarIds, warId],
+      };
+    });
+    setToastNotice(`Claimed Guild War Reward: +${c} Coins & +${s} Shards!`);
   };
 
   const handleClaimBonusGold = () => {
@@ -789,6 +938,31 @@ export default function App() {
       ...prev,
       gold: prev.gold + 100,
     }));
+  };
+
+  const handleClaimDailyReward = () => {
+    const todayKey = getLocalDateKey();
+    if (!canClaimDailyReward(save.lastDailyRewardDate)) return;
+    soundFx.playVictory();
+    setSave((prev) => {
+      if (prev.lastDailyRewardDate === todayKey) return prev;
+      return {
+        ...prev,
+        gold: prev.gold + DAILY_REWARD_GOLD,
+        shards: prev.shards + DAILY_REWARD_SHARDS,
+        lastDailyRewardDate: todayKey,
+      };
+    });
+  };
+
+  const handleSpendGold = (amount: number): boolean => {
+    const clean = Math.max(0, Math.floor(amount));
+    if (clean <= 0 || save.gold < clean) return false;
+    setSave((prev) => {
+      if (prev.gold < clean) return prev;
+      return { ...prev, gold: prev.gold - clean };
+    });
+    return true;
   };
 
   const handleChangeDeck = (nextDeck: string[]) => {
@@ -1060,14 +1234,15 @@ export default function App() {
             Crownfall
           </button>
 
-          {/* Desktop Center Nav (5 concise single-line links) */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+          {/* Desktop Center Nav (6 concise single-line links + Support) */}
+          <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
             {(
               [
                 { id: 'home', label: 'Home' },
                 { id: 'battle', label: 'Battle' },
                 { id: 'packs', label: 'Packs' },
                 { id: 'binder', label: 'Binder' },
+                { id: 'guilds', label: 'Guilds' },
                 { id: 'quests', label: 'Quests' },
               ] as const
             ).map((item) => (
@@ -1313,8 +1488,10 @@ export default function App() {
             {activeTab === 'home' && (
               <HomeHub
                 save={save}
+                guildSnapshot={guildSnapshot}
                 christmasEventActive={christmasEventActive}
                 onClaimChristmasEvent={handleClaimChristmasEvent}
+                onClaimDailyReward={handleClaimDailyReward}
                 onNavigate={(tab) => setActiveTab(tab)}
                 onStartTutorial={handleReplayTutorial}
                 onOpenProfile={() => setProfileOpen(true)}
@@ -1325,6 +1502,7 @@ export default function App() {
               <BattleArena
                 playerName={save.playerName}
                 playerUid={save.playerUid}
+                playerGold={save.gold}
                 isPremium={save.isPremium}
                 profile={save.profile}
                 deck={activeDeck}
@@ -1334,6 +1512,7 @@ export default function App() {
                 arenaMasterWins={save.arenaMasterWins}
                 discordInstanceId={discordEnv.instanceId}
                 discordUserId={discordEnv.discordUserId}
+                onSpendGold={handleSpendGold}
                 onMatchFinished={handleMatchFinished}
                 onTrackEvolution={() =>
                   setSave((prev) => ({ ...prev, evolutions: prev.evolutions + 1 }))
@@ -1389,11 +1568,30 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'guilds' && (
+              <GuildsHub
+                playerUid={save.playerUid}
+                playerName={save.playerName}
+                playerGold={save.gold}
+                playerShards={save.shards}
+                discordUserId={discordEnv.discordUserId}
+                snapshot={guildSnapshot}
+                loading={guildsLoading}
+                claimedWarIds={save.claimedWarIds}
+                onRefresh={fetchGuildSnapshot}
+                onUpdateSnapshot={applyGuildSnapshot}
+                onSpendCurrencies={handleSpendGuildCurrencies}
+                onReceiveWarReward={handleReceiveWarReward}
+                onGoToBattle={() => setActiveTab('battle')}
+              />
+            )}
+
             {activeTab === 'quests' && (
               <QuestsHub
                 save={save}
                 christmasEventActive={christmasEventActive}
                 onClaimChristmasEvent={handleClaimChristmasEvent}
+                onClaimDailyReward={handleClaimDailyReward}
                 onClaimQuest={handleClaimQuest}
                 onRedeemCode={handleRedeemCode}
                 onRenamePlayer={(nextName) =>
@@ -1441,63 +1639,74 @@ export default function App() {
         </footer>
       </main>
 
-      {/* Mobile Bottom 6-Tab Thumb Navigation */}
+      {/* Mobile Bottom 7-Tab Thumb Navigation */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 w-full max-w-full overflow-hidden border-t border-[var(--cf-border)] bg-[var(--cf-bg-nav)] backdrop-blur-md grid grid-cols-6 h-16"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 w-full max-w-full overflow-hidden border-t border-[var(--cf-border)] bg-[var(--cf-bg-nav)] backdrop-blur-md grid grid-cols-7 h-16"
       >
         <button
           type="button"
           onClick={() => setActiveTab('home')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
             activeTab === 'home' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
-          <Home className="w-5 h-5" aria-hidden="true" />
+          <Home className="w-[18px] h-[18px]" aria-hidden="true" />
           <span>Home</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('battle')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
             activeTab === 'battle' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
-          <Swords className="w-5 h-5" aria-hidden="true" />
+          <Swords className="w-[18px] h-[18px]" aria-hidden="true" />
           <span>Battle</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('packs')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
             activeTab === 'packs' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
-          <PackageOpen className="w-5 h-5" aria-hidden="true" />
+          <PackageOpen className="w-[18px] h-[18px]" aria-hidden="true" />
           <span>Packs</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('binder')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
             activeTab === 'binder' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
-          <Layers className="w-5 h-5" aria-hidden="true" />
+          <Layers className="w-[18px] h-[18px]" aria-hidden="true" />
           <span>Binder</span>
         </button>
 
         <button
           type="button"
+          onClick={() => setActiveTab('guilds')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
+            activeTab === 'guilds' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
+          }`}
+        >
+          <Shield className="w-[18px] h-[18px]" aria-hidden="true" />
+          <span>Guilds</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('quests')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
             activeTab === 'quests' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
-          <Award className="w-5 h-5" aria-hidden="true" />
+          <Award className="w-[18px] h-[18px]" aria-hidden="true" />
           <span>Quests</span>
         </button>
 
@@ -1507,11 +1716,11 @@ export default function App() {
             setSupportTab('bug_report');
             setSupportOpen(true);
           }}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
             supportOpen ? 'text-amber-300' : 'text-slate-400'
           }`}
         >
-          <LifeBuoy className="w-5 h-5" aria-hidden="true" />
+          <LifeBuoy className="w-[18px] h-[18px]" aria-hidden="true" />
           <span>Support</span>
         </button>
       </nav>
