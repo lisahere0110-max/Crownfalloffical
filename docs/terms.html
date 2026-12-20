@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terms of Service — Crownfall</title>
+  <meta name="description" content="These Terms of Service govern your access to and use of the Crownfall Discord bot, Discord Activity, and web application. By interacting with Crownfall, you agree to these terms." />
+  <meta property="og:title" content="Terms of Service — Crownfall" />
+  <meta property="og:description" content="These Terms of Service govern your access to and use of the Crownfall Discord bot, Discord Activity, and web application. By interacting with Crownfall, you agree to these terms." />
+  <meta property="og:type" content="website" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e131d;
+      --surface: #151c2a;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --heading: #f8fafc;
+      --accent: #fcd34d;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      font-size: 15.5px;
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:hover { color: #fde68a; }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(14, 19, 29, 0.94);
+    }
+    .header-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--heading);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    nav.top-nav {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.875rem;
+    }
+    nav.top-nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    nav.top-nav a.active,
+    nav.top-nav a:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      color: var(--heading);
+      text-decoration: none;
+      font-size: 0.85rem;
+      font-weight: 600;
+      white-space: nowrap;
+      background: var(--surface);
+    }
+    .back-btn:hover { border-color: rgba(252, 211, 77, 0.5); color: var(--accent); }
+    main {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 40px 24px 64px;
+    }
+    .hero {
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 36px;
+    }
+    .meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: clamp(2rem, 4vw, 2.75rem);
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--heading);
+      margin: 0 0 12px;
+      text-wrap: balance;
+    }
+    .lead {
+      max-width: 68ch;
+      color: #cbd5e1;
+      font-size: 1rem;
+      margin: 0;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 240px;
+      gap: 48px;
+      align-items: start;
+    }
+    article { max-width: 72ch; }
+    section {
+      padding-bottom: 28px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+    }
+    section:last-of-type { border-bottom: none; }
+    h2 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--heading);
+      margin: 0 0 12px;
+    }
+    h2 .num {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      color: var(--accent);
+      font-size: 0.95rem;
+      margin-right: 6px;
+    }
+    p { margin: 0 0 12px; color: #cbd5e1; }
+    ul { margin: 8px 0 14px; padding-left: 20px; color: #cbd5e1; }
+    li { margin-bottom: 8px; }
+    .note {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+      font-size: 0.92rem;
+    }
+    .contact-bar {
+      margin-top: 24px;
+      padding: 20px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .contact-email {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 0.9rem;
+      color: var(--accent);
+    }
+    aside {
+      position: sticky;
+      top: 24px;
+      padding: 18px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    aside h3 {
+      margin: 0 0 10px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--heading);
+    }
+    aside ol {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      font-size: 0.82rem;
+    }
+    aside li { margin-bottom: 6px; }
+    aside a { color: var(--muted); text-decoration: none; }
+    aside a:hover { color: var(--accent); text-decoration: underline; }
+    footer {
+      border-top: 1px solid var(--border);
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; gap: 28px; }
+      aside { position: static; order: -1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <a href="./index.html" class="brand">Crownfall</a>
+      <nav class="top-nav" aria-label="Legal Documents">
+        <a href="./privacy.html">Privacy Policy</a>
+        <a href="./terms.html" class="active" aria-current="page">Terms of Service</a>
+      </nav>
+      <a href="./index.html" class="back-btn">Legal Home</a>
+    </div>
+  </header>
+  <main>
+    <div class="hero">
+      <div class="meta">Crownfall Discord Bot &amp; Collectible Card Battler Activity &middot; Effective December 20, 2026 &middot; Last updated December 20, 2026</div>
+      <h1>Terms of Service</h1>
+      <p class="lead">These Terms of Service govern your access to and use of the Crownfall Discord bot, Discord Activity, and web application. By interacting with Crownfall, you agree to these terms.</p>
+    </div>
+    <div class="layout">
+      <article>
+        <section id="acceptance-and-eligibility" aria-labelledby="acceptance-and-eligibility-heading">
+        <h2 id="acceptance-and-eligibility-heading"><span class="num">01.</span> Acceptance of Terms &amp; Eligibility</h2>
+        <p>By inviting, launching, or interacting with the Crownfall Discord bot, Discord Activity, or website, you agree to be bound by these Terms of Service and our Privacy Policy.</p>
+<p>You must be at least 13 years old (or the minimum age required to use Discord in your country) and must comply with Discord&#39;s Terms of Service and Community Guidelines at all times.</p>
+        
+        
+      </section>
+<section id="service-description" aria-labelledby="service-description-heading">
+        <h2 id="service-description-heading"><span class="num">02.</span> Use of Crownfall</h2>
+        <p>Crownfall provides a collectible tactical card game, live multiplayer duels, booster pack openings, guild management, guild vs guild wars, and player support tools for personal, non-commercial entertainment.</p>
+<p>Server administrators who add the Crownfall bot to a Discord server are responsible for ensuring their members follow these terms and Discord policies when using the bot.</p>
+        
+        
+      </section>
+<section id="virtual-items" aria-labelledby="virtual-items-heading">
+        <h2 id="virtual-items-heading"><span class="num">03.</span> Virtual Cards, Coins &amp; In-Game Items</h2>
+        <p>All digital cards, foils, coins, shards, tokens, guild treasuries, and rankings inside Crownfall are fictional virtual items provided solely for gameplay entertainment:</p>
+        <ul><li>Virtual items have no real-world monetary value and cannot be exchanged, redeemed, or refunded for cash or real-world goods.</li>
+<li>Card stats, drop rates, pack costs, event rewards, and guild war rules may be balanced, updated, or retired at any time to keep gameplay fair.</li>
+<li>We do not guarantee permanent preservation of any virtual inventory or ranking if a service reset, exploit rollback, or shutdown occurs.</li></ul>
+        
+      </section>
+<section id="fair-play-and-conduct" aria-labelledby="fair-play-and-conduct-heading">
+        <h2 id="fair-play-and-conduct-heading"><span class="num">04.</span> Fair Play &amp; Acceptable Use</h2>
+        <p>To keep Crownfall enjoyable and safe for every community, you agree NOT to:</p>
+        <ul><li>Exploit bugs, duplicate rewards, manipulate guild war scoring, or intentionally circumvent card bans or game rules.</li>
+<li>Use bots, scripts, macros, scrapers, or unauthorized automation to interact with the bot, APIs, or WebSocket servers.</li>
+<li>Attempt to probe, disrupt, overload, reverse engineer, or gain unauthorized access to Crownfall servers, admin panels, or other users’ data.</li>
+<li>Submit harassment, hate speech, threats, spam, scams, illegal content, or impersonate staff in player names, guild names, mottos, chat, or support tickets.</li></ul>
+        
+      </section>
+<section id="moderation-and-termination" aria-labelledby="moderation-and-termination-heading">
+        <h2 id="moderation-and-termination-heading"><span class="num">05.</span> Moderation, Suspension &amp; Termination</h2>
+        <p>Crownfall moderators may issue warnings, adjust illegitimate balances, remove offensive guild names/mottos, disband rule-breaking guilds, or temporarily or permanently suspend access to the bot or Activity for violations of these terms or Discord policies.</p>
+<p>If you believe a moderation action was made in error, you may submit a Ban Appeal via the in-app Support Hub or email lisahere0110@gmail.com. You may stop using Crownfall at any time and request data deletion as described in our Privacy Policy.</p>
+        
+        
+      </section>
+<section id="intellectual-property" aria-labelledby="intellectual-property-heading">
+        <h2 id="intellectual-property-heading"><span class="num">06.</span> Intellectual Property &amp; User Submissions</h2>
+        <p>All original Crownfall software, card mechanics, interface designs, and branding remain the property of Crownfall and its creators. You may not copy, resell, or redistribute the service without permission.</p>
+<p>By creating a player name, guild name, motto, chat message, or support ticket, you grant Crownfall a limited license to display and process that text solely as needed to operate the game and handle support or moderation.</p>
+        
+        
+      </section>
+<section id="disclaimers-and-liability" aria-labelledby="disclaimers-and-liability-heading">
+        <h2 id="disclaimers-and-liability-heading"><span class="num">07.</span> Availability, Disclaimers &amp; Liability</h2>
+        <p>Crownfall is provided on an &quot;as is&quot; and &quot;as available&quot; basis without warranties of any kind, whether express or implied. We do not guarantee uninterrupted uptime, error-free operation, or compatibility with every device or network.</p>
+<p>To the fullest extent permitted by applicable law, Crownfall and its operators shall not be liable for any indirect, incidental, special, or consequential damages, including loss of virtual items, game progress, or access resulting from outages, updates, or moderation actions.</p>
+        
+        
+      </section>
+<section id="changes-and-contact" aria-labelledby="changes-and-contact-heading">
+        <h2 id="changes-and-contact-heading"><span class="num">08.</span> Changes to Terms &amp; Contact</h2>
+        <p>We may revise these Terms of Service from time to time. Continued use of Crownfall after updates are posted on this page constitutes acceptance of the revised terms.</p>
+<p>Questions about these Terms of Service can be sent to lisahere0110@gmail.com or submitted through the in-app Support Hub.</p>
+        
+        
+      </section>
+        <div class="contact-bar">
+          <div>
+            <div style="font-weight: 700; color: #f8fafc; font-size: 0.95rem;">Contact &amp; Data Deletion</div>
+            <div class="contact-email">lisahere0110@gmail.com</div>
+          </div>
+          <a href="mailto:lisahere0110%40gmail.com?subject=Crownfall%20Terms%20Inquiry" class="back-btn">Email Support</a>
+        </div>
+      </article>
+      <aside aria-label="On this page">
+        <h3>On this page</h3>
+        <ol><li><a href="#acceptance-and-eligibility">01. Acceptance of Terms &amp; Eligibility</a></li>
+<li><a href="#service-description">02. Use of Crownfall</a></li>
+<li><a href="#virtual-items">03. Virtual Cards, Coins &amp; In-Game Items</a></li>
+<li><a href="#fair-play-and-conduct">04. Fair Play &amp; Acceptable Use</a></li>
+<li><a href="#moderation-and-termination">05. Moderation, Suspension &amp; Termination</a></li>
+<li><a href="#intellectual-property">06. Intellectual Property &amp; User Submissions</a></li>
+<li><a href="#disclaimers-and-liability">07. Availability, Disclaimers &amp; Liability</a></li>
+<li><a href="#changes-and-contact">08. Changes to Terms &amp; Contact</a></li></ol>
+        <div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.82rem;">
+          <a href="./privacy.html">Read Privacy Policy</a>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <footer>
+    <span>Crownfall &middot; Legal Documentation</span>
+    <span>
+      <a href="./privacy.html">Privacy Policy</a> &middot;
+      <a href="./terms.html">Terms of Service</a> &middot;
+      <a href="./index.html">Home</a>
+    </span>
+  </footer>
+</body>
+</html>

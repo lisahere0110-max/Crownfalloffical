@@ -64,6 +64,7 @@ import {
   type GuildWarRecord,
   type GuildWarStakeTier,
 } from './src/shared/guilds.ts';
+import { renderLegalDocumentHtml } from './src/shared/legal.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
@@ -3521,6 +3522,27 @@ async function startServer() {
       broadcastGuildSync([guildId], uid, `Guild [${guild.tag}] ${guild.name} was disbanded by Moderator.`);
     }
     res.json({ ok: true });
+  });
+
+  // Public Discord-verification legal documents (full semantic HTML for crawlers & direct links)
+  app.get(['/privacy', '/privacy/'], (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).send(renderLegalDocumentHtml('privacy'));
+  });
+
+  app.get('/privacy-policy', (_req, res) => {
+    res.redirect(301, '/privacy');
+  });
+
+  app.get(['/terms', '/terms/'], (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).send(renderLegalDocumentHtml('terms'));
+  });
+
+  app.get('/terms-of-service', (_req, res) => {
+    res.redirect(301, '/terms');
   });
 
   if (!isProd) {

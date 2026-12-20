@@ -80,6 +80,8 @@ import { TutorialOverlay, type TutorialTab } from './components/TutorialOverlay'
 import { MailboxModal } from './components/MailboxModal';
 import { SupportHubModal } from './components/SupportHubModal';
 import { ProfileModal } from './components/ProfileModal';
+import { LegalPage } from './components/LegalPage';
+import type { LegalDocId } from './shared/legal';
 import { ChristmasBackdrop, ChristmasStringLights } from './components/ChristmasDecor';
 import {
   CHRISTMAS_EVENT_CARD_ID,
@@ -168,6 +170,13 @@ export default function App() {
   const [adminActor, setAdminActor] = useState<string | null>(null);
 
   // Guild & 24h Guild War Live Snapshot
+  const [legalRoute, setLegalRoute] = useState<LegalDocId | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (p === '/privacy' || p === '/privacy-policy') return 'privacy';
+    if (p === '/terms' || p === '/terms-of-service') return 'terms';
+    return null;
+  });
   const [guildSnapshot, setGuildSnapshot] = useState<GuildClientSnapshot>({
     myGuild: null,
     myApplication: null,
@@ -1171,8 +1180,56 @@ export default function App() {
     (gameConfig.announcementLevel === 'warning' ||
       dismissedBanner !== gameConfig.announcementText);
 
+  const navigateToLegal = useCallback((next: LegalDocId | null) => {
+    setLegalRoute(next);
+    const targetPath = next === 'privacy' ? '/privacy' : next === 'terms' ? '/terms' : '/';
+    try {
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    } catch {
+      // Ignore history API restrictions inside sandboxed iframes
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+      if (p === '/privacy' || p === '/privacy-policy') setLegalRoute('privacy');
+      else if (p === '/terms' || p === '/terms-of-service') setLegalRoute('terms');
+      else setLegalRoute(null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (legalRoute === 'privacy') {
+      document.title = 'Privacy Policy — Crownfall';
+    } else if (legalRoute === 'terms') {
+      document.title = 'Terms of Service — Crownfall';
+    } else {
+      document.title = 'Crownfall — Collectible Card Battler';
+    }
+  }, [legalRoute]);
+
   const isBanned = isBanCurrentlyActive(activeBan);
   const isMaintenanceBlocked = gameConfig.maintenanceMode && !adminToken;
+
+  if (legalRoute) {
+    return (
+      <LegalPage
+        docId={legalRoute}
+        onNavigateDoc={(nextDoc) => navigateToLegal(nextDoc)}
+        onBackToApp={() => navigateToLegal(null)}
+        onOpenSupport={() => {
+          navigateToLegal(null);
+          setSupportTab('bug_report');
+          setSupportOpen(true);
+        }}
+      />
+    );
+  }
 
   if (!save.hasCompletedWelcome && !isBanned && !isMaintenanceBlocked) {
     return (
@@ -1607,12 +1664,36 @@ export default function App() {
           </div>
         )}
 
-        {/* Discreet Footer with Support & Hidden Moderation Lock Entry */}
+        {/* Discreet Footer with Legal Links, Support & Hidden Moderation Lock Entry */}
         <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 pb-2 border-t border-[var(--cf-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-          <span>
-            Crownfall · 20 Elements · {CARD_CATALOG.length} Cards
-            {christmasActive ? ' · Winter Edition' : ''}
-          </span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              Crownfall · 20 Elements · {CARD_CATALOG.length} Cards
+              {christmasActive ? ' · Winter Edition' : ''}
+            </span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToLegal('privacy');
+              }}
+              className="text-slate-400 hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+            >
+              Privacy Policy
+            </a>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <a
+              href="/terms"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToLegal('terms');
+              }}
+              className="text-slate-400 hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+            >
+              Terms of Service
+            </a>
+          </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"

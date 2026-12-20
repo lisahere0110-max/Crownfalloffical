@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Crownfall</title>
+  <meta name="description" content="This Privacy Policy explains what information Crownfall collects, how we use and store it, when it is shared with service providers, and how any user can request permanent data deletion." />
+  <meta property="og:title" content="Privacy Policy — Crownfall" />
+  <meta property="og:description" content="This Privacy Policy explains what information Crownfall collects, how we use and store it, when it is shared with service providers, and how any user can request permanent data deletion." />
+  <meta property="og:type" content="website" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e131d;
+      --surface: #151c2a;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --heading: #f8fafc;
+      --accent: #fcd34d;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      font-size: 15.5px;
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:hover { color: #fde68a; }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(14, 19, 29, 0.94);
+    }
+    .header-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--heading);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    nav.top-nav {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.875rem;
+    }
+    nav.top-nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    nav.top-nav a.active,
+    nav.top-nav a:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      color: var(--heading);
+      text-decoration: none;
+      font-size: 0.85rem;
+      font-weight: 600;
+      white-space: nowrap;
+      background: var(--surface);
+    }
+    .back-btn:hover { border-color: rgba(252, 211, 77, 0.5); color: var(--accent); }
+    main {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 40px 24px 64px;
+    }
+    .hero {
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 36px;
+    }
+    .meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: clamp(2rem, 4vw, 2.75rem);
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--heading);
+      margin: 0 0 12px;
+      text-wrap: balance;
+    }
+    .lead {
+      max-width: 68ch;
+      color: #cbd5e1;
+      font-size: 1rem;
+      margin: 0;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 240px;
+      gap: 48px;
+      align-items: start;
+    }
+    article { max-width: 72ch; }
+    section {
+      padding-bottom: 28px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+    }
+    section:last-of-type { border-bottom: none; }
+    h2 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--heading);
+      margin: 0 0 12px;
+    }
+    h2 .num {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      color: var(--accent);
+      font-size: 0.95rem;
+      margin-right: 6px;
+    }
+    p { margin: 0 0 12px; color: #cbd5e1; }
+    ul { margin: 8px 0 14px; padding-left: 20px; color: #cbd5e1; }
+    li { margin-bottom: 8px; }
+    .note {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+      font-size: 0.92rem;
+    }
+    .contact-bar {
+      margin-top: 24px;
+      padding: 20px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .contact-email {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 0.9rem;
+      color: var(--accent);
+    }
+    aside {
+      position: sticky;
+      top: 24px;
+      padding: 18px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    aside h3 {
+      margin: 0 0 10px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--heading);
+    }
+    aside ol {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      font-size: 0.82rem;
+    }
+    aside li { margin-bottom: 6px; }
+    aside a { color: var(--muted); text-decoration: none; }
+    aside a:hover { color: var(--accent); text-decoration: underline; }
+    footer {
+      border-top: 1px solid var(--border);
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; gap: 28px; }
+      aside { position: static; order: -1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <a href="./index.html" class="brand">Crownfall</a>
+      <nav class="top-nav" aria-label="Legal Documents">
+        <a href="./privacy.html" class="active" aria-current="page">Privacy Policy</a>
+        <a href="./terms.html">Terms of Service</a>
+      </nav>
+      <a href="./index.html" class="back-btn">Legal Home</a>
+    </div>
+  </header>
+  <main>
+    <div class="hero">
+      <div class="meta">Crownfall Discord Bot &amp; Collectible Card Battler Activity &middot; Effective December 20, 2026 &middot; Last updated December 20, 2026</div>
+      <h1>Privacy Policy</h1>
+      <p class="lead">This Privacy Policy explains what information Crownfall collects, how we use and store it, when it is shared with service providers, and how any user can request permanent data deletion.</p>
+    </div>
+    <div class="layout">
+      <article>
+        <section id="information-we-collect" aria-labelledby="information-we-collect-heading">
+        <h2 id="information-we-collect-heading"><span class="num">01.</span> Information We Collect</h2>
+        <p>We only collect information required to operate the Crownfall Discord bot, Discord Activity, multiplayer battles, guild systems, and player support. Depending on how you use Crownfall, we may process:</p>
+        <ul><li>Discord Account Identifiers: Your Discord User ID, username, display name, and optional Discord Activity instance identifier.</li>
+<li>Server &amp; Command Usage Data: Discord server (guild) IDs where the bot or Activity is used, along with slash command names, timestamps, and basic execution status logs for reliability and abuse prevention.</li>
+<li>Gameplay &amp; Guild Records: Your generated Player UID (for example, CF-8K4M9Q), chosen in-game display name, collected cards, deck configurations, virtual coins/shards, quest progress, match outcomes, guild memberships, treasury contributions, war challenges, and war scores.</li>
+<li>Support &amp; Moderation Records: Messages, subjects, bug reports, player reports, ban appeals, or optional contact details (such as a Discord tag or email address) you voluntarily submit through the in-app Support Hub or email, plus moderation/admin audit logs when staff review reports or apply enforcement actions.</li></ul>
+        <p class="note">Crownfall does not collect private direct messages unrelated to the bot, passwords, Discord account tokens, or payment card numbers.</p>
+      </section>
+<section id="how-we-use-information" aria-labelledby="how-we-use-information-heading">
+        <h2 id="how-we-use-information-heading"><span class="num">02.</span> How We Use Information</h2>
+        <p>Information collected by Crownfall is used strictly to run, protect, and improve the service:</p>
+        <ul><li>Operate Core Features: Run the Discord bot, launch the Crownfall Activity, execute slash commands, manage card collections, process guild memberships, and run Guild vs Guild wars.</li>
+<li>Multiplayer &amp; Live Sync: Match players in real-time duels, broadcast guild war updates, deliver in-game rewards, and sync live game configuration.</li>
+<li>Safety &amp; Fair Play: Detect exploits, spam, or rule violations, enforce suspensions or bans, and maintain accountability records for moderation actions.</li>
+<li>Support &amp; Deletion Requests: Respond to bug reports, appeals, inquiries, and data access or deletion requests.</li>
+<li>Reliability &amp; Maintenance: Monitor error logs and command usage aggregates so we can fix bugs and keep the bot responsive.</li></ul>
+        
+      </section>
+<section id="storage-and-retention" aria-labelledby="storage-and-retention-heading">
+        <h2 id="storage-and-retention-heading"><span class="num">03.</span> Whether &amp; Where Information Is Stored</h2>
+        <p>Yes—certain information is stored so your progress, guilds, wars, and support requests persist between sessions. Data is stored across three places depending on its purpose:</p>
+        <ul><li>Your Browser / Device (Local Storage): Personal client preferences, UI settings, and local gameplay save data (such as deck drafts and local progress cache) are stored directly in your browser.</li>
+<li>Crownfall Application Server: Active multiplayer rooms, guild rosters, guild treasury/war records, recent match keys, and active moderation/guild application records are stored on the Crownfall backend server.</li>
+<li>Cloud Database (Google Firebase Firestore): Live game configuration, card/pack overrides, active bans, player grants, moderation audit logs, submitted support tickets, and guild charter summaries are stored in Google Cloud Firestore.</li></ul>
+        <p class="note">We retain data only for as long as needed to provide the service, maintain fair-play records, resolve disputes, or comply with legal obligations. We do NOT sell, rent, or trade personal information to third parties or advertisers.</p>
+      </section>
+<section id="third-party-services" aria-labelledby="third-party-services-heading">
+        <h2 id="third-party-services-heading"><span class="num">04.</span> Third-Party Services &amp; Hosting</h2>
+        <p>Crownfall relies on trusted infrastructure providers strictly to deliver the bot and web app. Each provider handles data under its own privacy terms:</p>
+        <ul><li>Discord: Provides bot gateway interactions, slash commands, Activity embedding, and basic Discord user/server identity context.</li>
+<li>Google Firebase (Firestore &amp; Authentication): Stores cloud moderation, ticket, and guild summary records and provides administrator Google sign-in.</li>
+<li>Hosting Providers: Our web application and backend server run on managed cloud hosting (such as Google Cloud / Render) to serve HTTPS traffic and WebSocket duels.</li></ul>
+        
+      </section>
+<section id="data-deletion" aria-labelledby="data-deletion-heading">
+        <h2 id="data-deletion-heading"><span class="num">05.</span> How to Request Data Deletion</h2>
+        <p>You may request access to, correction of, or permanent deletion of your Crownfall server and cloud records at any time. Once we verify your request, we will process deletion within 30 days (except where minimal security/abuse logs must briefly remain to enforce active bans or prevent fraud).</p>
+        <ul><li>Email Request: Send an email to lisahere0110@gmail.com with the subject &quot;Data Deletion Request — Crownfall&quot; and include your Discord User ID and/or Player UID (shown inside your Profile) so we can locate your records accurately.</li>
+<li>In-App Support Ticket: Open Crownfall, click Support in the footer or mobile bar, and submit a ticket specifying &quot;Data Deletion Request&quot; along with your Discord User ID or Player UID.</li>
+<li>Clear Local Device Data: To erase data stored on your own browser or device immediately, clear your browser site storage / cookies for Crownfall.</li></ul>
+        
+      </section>
+<section id="security" aria-labelledby="security-heading">
+        <h2 id="security-heading"><span class="num">06.</span> Data Security</h2>
+        <p>We take reasonable technical and organizational measures to protect stored data, including encrypted HTTPS connections, role-restricted Firestore security rules, authenticated administrator endpoints, rate-limiting on support submissions, and audit logging of staff changes.</p>
+<p>No online service can guarantee absolute security, so we encourage players never to include passwords, financial credentials, or sensitive personal information in usernames, guild mottos, or support tickets.</p>
+        
+        
+      </section>
+<section id="childrens-privacy" aria-labelledby="childrens-privacy-heading">
+        <h2 id="childrens-privacy-heading"><span class="num">07.</span> Children&#39;s Privacy</h2>
+        <p>Crownfall is intended for users who meet Discord&#39;s minimum age requirement (at least 13 years old, or the minimum legal age in their jurisdiction). We do not knowingly collect personal information from children below that age. If you believe a child has submitted personal data, please contact us using the details below so we can delete it promptly.</p>
+        
+        
+      </section>
+<section id="changes-and-contact" aria-labelledby="changes-and-contact-heading">
+        <h2 id="changes-and-contact-heading"><span class="num">08.</span> Policy Updates &amp; Contact</h2>
+        <p>We may update this Privacy Policy as Crownfall adds features, adjusts data practices, or meets updated Discord requirements. When changes are made, we will update the &quot;Last Updated&quot; date shown at the top of this page.</p>
+<p>For privacy questions, data access, or deletion requests, contact us at lisahere0110@gmail.com or submit a ticket through the in-app Support Hub.</p>
+        
+        
+      </section>
+        <div class="contact-bar">
+          <div>
+            <div style="font-weight: 700; color: #f8fafc; font-size: 0.95rem;">Contact &amp; Data Deletion</div>
+            <div class="contact-email">lisahere0110@gmail.com</div>
+          </div>
+          <a href="mailto:lisahere0110%40gmail.com?subject=Crownfall%20Privacy%20%2F%20Data%20Deletion%20Request" class="back-btn">Email Support</a>
+        </div>
+      </article>
+      <aside aria-label="On this page">
+        <h3>On this page</h3>
+        <ol><li><a href="#information-we-collect">01. Information We Collect</a></li>
+<li><a href="#how-we-use-information">02. How We Use Information</a></li>
+<li><a href="#storage-and-retention">03. Whether &amp; Where Information Is Stored</a></li>
+<li><a href="#third-party-services">04. Third-Party Services &amp; Hosting</a></li>
+<li><a href="#data-deletion">05. How to Request Data Deletion</a></li>
+<li><a href="#security">06. Data Security</a></li>
+<li><a href="#childrens-privacy">07. Children&#39;s Privacy</a></li>
+<li><a href="#changes-and-contact">08. Policy Updates &amp; Contact</a></li></ol>
+        <div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.82rem;">
+          <a href="./terms.html">Read Terms of Service</a>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <footer>
+    <span>Crownfall &middot; Legal Documentation</span>
+    <span>
+      <a href="./privacy.html">Privacy Policy</a> &middot;
+      <a href="./terms.html">Terms of Service</a> &middot;
+      <a href="./index.html">Home</a>
+    </span>
+  </footer>
+</body>
+</html>

@@ -14,7 +14,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
-  getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
@@ -49,8 +49,24 @@ import {
 export const BOOTSTRAP_OWNER_EMAIL = 'lisahere0110@gmail.com';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  { experimentalForceLongPolling: true },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
+
+function isFirestoreOfflineError(error: unknown): boolean {
+  if (!error) return false;
+  const code = typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    code === 'unavailable' ||
+    message.includes('the client is offline') ||
+    message.includes('could not reach cloud firestore backend') ||
+    message.includes('network-request-failed')
+  );
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -108,8 +124,12 @@ async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'game_config', 'global'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    if (isFirestoreOfflineError(error)) {
+      console.warn('Firestore backend temporarily unreachable; using server live-state fallback.');
+      return;
+    }
+    if (error instanceof Error) {
+      console.warn('Firestore startup check notice:', error.message);
     }
   }
 }
@@ -180,6 +200,10 @@ export function subscribePublicModerationState(handlers: {
       });
     },
     (err) => {
+      if (isFirestoreOfflineError(err)) {
+        console.warn('Firestore game_config offline; using server live-state fallback.');
+        return;
+      }
       handleFirestoreError(err, OperationType.GET, 'game_config/global');
     }
   );
@@ -200,6 +224,10 @@ export function subscribePublicModerationState(handlers: {
       handlers.onCardOverrides(next);
     },
     (err) => {
+      if (isFirestoreOfflineError(err)) {
+        console.warn('Firestore card_overrides offline; using server live-state fallback.');
+        return;
+      }
       handleFirestoreError(err, OperationType.LIST, 'card_overrides');
     }
   );
@@ -220,6 +248,10 @@ export function subscribePublicModerationState(handlers: {
       handlers.onPackOverrides(next);
     },
     (err) => {
+      if (isFirestoreOfflineError(err)) {
+        console.warn('Firestore pack_overrides offline; using server live-state fallback.');
+        return;
+      }
       handleFirestoreError(err, OperationType.LIST, 'pack_overrides');
     }
   );
@@ -259,6 +291,10 @@ export async function checkPlayerBanInFirestore(
         }
       }
     } catch (err) {
+      if (isFirestoreOfflineError(err)) {
+        console.warn(`Firestore ban check skipped offline (${path}).`);
+        return null;
+      }
       handleFirestoreError(err, OperationType.GET, path);
     }
   }
@@ -307,6 +343,10 @@ export async function checkPlayerGrantsInFirestore(
         }
       }
     } catch (err) {
+      if (isFirestoreOfflineError(err)) {
+        console.warn(`Firestore grant check skipped offline (${path}).`);
+        return found;
+      }
       handleFirestoreError(err, OperationType.GET, path);
     }
   }
