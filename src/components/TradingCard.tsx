@@ -41,7 +41,6 @@ import abiiArtUrl from '../assets/images/abii_dark_anime_1797672286509.jpg';
 import macArtUrl from '../assets/images/mac_cool_boy_1797678613383.jpg';
 import kenArtUrl from '../assets/images/ken_cute_anime_1797677424497.jpg';
 import pavanaiArtUrl from '../assets/images/pavanai_cool_man_1797684366865.jpg';
-import iraArtUrl from '../assets/images/ira_cute_girl_1797684368968.jpg';
 import santaArtUrl from '../assets/images/santa_claus_holiday_1797685064288.jpg';
 
 const BUNDLED_CARD_ART: Record<string, string> = {
@@ -54,7 +53,7 @@ const BUNDLED_CARD_ART: Record<string, string> = {
   'mac-celestia': macArtUrl,
   'ken-cloudpuff': kenArtUrl,
   'pavanai-tempest': pavanaiArtUrl,
-  'ira-blossom': iraArtUrl,
+  'ira-blossom': '/assets/aistudio/ira_fb4b28f2.png',
   'santa-claus-2026': santaArtUrl,
 };
 

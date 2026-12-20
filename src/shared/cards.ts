@@ -1155,7 +1155,7 @@ export const LEGENDARY_CUTE_CARDS: GameCard[] = [
     retreatCost: 1,
     collectorNumber: '227/228',
     setName: 'Crownfall Legends',
-    imageUrl: '/src/assets/images/ira_cute_girl_1797684368968.jpg',
+    imageUrl: '/assets/aistudio/ira_fb4b28f2.png',
     shortDescription: 'Top Heal & Support · Cheerful blossom mage radiating warm fairy light.',
   },
 ];
