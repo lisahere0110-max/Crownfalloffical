@@ -144,8 +144,25 @@ function isSnowflake(val) {
   return /^\d{17,20}$/.test(val);
 }
 
+const SMALL_CAPS_MAP = {
+  'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴅ': 'd', 'ᴇ': 'e', 'ꜰ': 'f', 'ғ': 'f', 'ɢ': 'g',
+  'ʜ': 'h', 'ɪ': 'i', 'ı': 'i', 'ᴊ': 'j', 'ᴋ': 'k', 'ʟ': 'l', 'ᴍ': 'm', 'ɴ': 'n',
+  'ᴏ': 'o', 'ᴘ': 'p', 'ǫ': 'q', 'ꞯ': 'q', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't', 'ᴜ': 'u',
+  'ᴠ': 'v', 'ᴡ': 'w', 'ʏ': 'y', 'ᴢ': 'z', 'ℓ': 'l', 'ƒ': 'f',
+  'α': 'a', 'ε': 'e', 'ι': 'i', 'κ': 'k', 'ν': 'n', 'ο': 'o', 'ρ': 'p', 'τ': 't',
+  'υ': 'u', 'χ': 'x',
+  'а': 'a', 'е': 'e', 'і': 'i', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x',
+};
+
 function normalizeChannelName(raw) {
-  return String(raw ?? '')
+  const folded = String(raw ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '');
+  let mapped = '';
+  for (const ch of folded) {
+    mapped += SMALL_CAPS_MAP[ch] ?? ch;
+  }
+  return mapped
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/-+/g, '-')
@@ -206,16 +223,60 @@ async function getBotUserId() {
 
 async function getOfficialChannelsMap() {
   const list = await discordFetch(`/guilds/${officialGuildId}/channels`);
-  const textChannels = (Array.isArray(list) ? list : []).filter(
-    (ch) => (ch.type === 0 || ch.type === 5) && ch.guild_id === officialGuildId && isSnowflake(ch.id)
+  const allChannels = Array.isArray(list) ? list : [];
+  const textChannels = allChannels.filter(
+    (ch) => (ch.type === 0 || ch.type === 5) && (!ch.guild_id || ch.guild_id === officialGuildId) && isSnowflake(ch.id)
   );
+  console.log(
+    `Discord API returned ${allChannels.length} total channels (${textChannels.length} text/announcement).`
+  );
+
+  // Match more specific multi-word keys before short single-word keys.
+  const entries = Object.entries(CHANNEL_HINTS).sort(
+    (a, b) => b[1][0].length - a[1][0].length
+  );
+  const usedIds = new Set();
   const map = {};
-  for (const [key, hints] of Object.entries(CHANNEL_HINTS)) {
+
+  for (const [key, hints] of entries) {
     const hit = textChannels.find((ch) => {
+      if (usedIds.has(ch.id)) return false;
       const norm = normalizeChannelName(ch.name);
       return hints.some((h) => norm === h || norm.endsWith(`-${h}`) || norm.endsWith(h));
     });
-    if (hit) map[key] = hit;
+    if (hit) {
+      map[key] = hit;
+      usedIds.add(hit.id);
+    }
+  }
+
+  for (const [key, hints] of entries) {
+    if (map[key]) continue;
+    const hit = textChannels.find((ch) => {
+      if (usedIds.has(ch.id)) return false;
+      const norm = normalizeChannelName(ch.name);
+      const compactNorm = norm.replace(/-/g, '');
+      return hints.some((h) => {
+        const compactHint = h.replace(/-/g, '');
+        return norm.includes(h) || (compactHint.length >= 5 && compactNorm.includes(compactHint));
+      });
+    });
+    if (hit) {
+      map[key] = hit;
+      usedIds.add(hit.id);
+    }
+  }
+
+  if (Object.keys(map).length === 0) {
+    const preview = textChannels
+      .slice(0, 30)
+      .map((ch) => `"${ch.name}" -> "${normalizeChannelName(ch.name)}"`)
+      .join(', ');
+    console.log(
+      textChannels.length > 0
+        ? `Text channels seen (0 matched): ${preview}`
+        : `No text/announcement channels returned. Types seen: ${[...new Set(allChannels.map((c) => c.type))].join(', ') || 'none'}`
+    );
   }
   return map;
 }
@@ -322,6 +383,11 @@ async function runPanels(channels, botUserId) {
     console.log(`Panel ${key} ${mode} in #${ch.name}`);
   }
   console.log(`Synced ${synced} official panels.`);
+  if (synced === 0) {
+    throw new Error(
+      '0 matching channels were found for panels. Check the "Text channels seen" line above.'
+    );
+  }
 }
 
 async function runAnnouncement(channels) {

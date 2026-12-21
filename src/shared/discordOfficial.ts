@@ -387,8 +387,23 @@ export function createDefaultDiscordOfficialConfig(): DiscordOfficialConfig {
  * Strips decorative Discord prefixes like `◈・`, emojis, and extra punctuation
  * so channel names like `◈・game-status` normalize cleanly to `game-status`.
  */
+const DISCORD_SMALL_CAPS_MAP: Record<string, string> = {
+  'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴅ': 'd', 'ᴇ': 'e', 'ꜰ': 'f', 'ғ': 'f', 'ɢ': 'g',
+  'ʜ': 'h', 'ɪ': 'i', 'ı': 'i', 'ᴊ': 'j', 'ᴋ': 'k', 'ʟ': 'l', 'ᴍ': 'm', 'ɴ': 'n',
+  'ᴏ': 'o', 'ᴘ': 'p', 'ǫ': 'q', 'ꞯ': 'q', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't', 'ᴜ': 'u',
+  'ᴠ': 'v', 'ᴡ': 'w', 'ʏ': 'y', 'ᴢ': 'z', 'ℓ': 'l', 'ƒ': 'f',
+  'α': 'a', 'ε': 'e', 'ι': 'i', 'κ': 'k', 'ν': 'n', 'ο': 'o', 'ρ': 'p', 'τ': 't',
+  'υ': 'u', 'χ': 'x',
+  'а': 'a', 'е': 'e', 'і': 'i', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x',
+};
+
 export function normalizeDiscordChannelName(raw: string): string {
-  return raw
+  const folded = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  let mapped = '';
+  for (const ch of folded) {
+    mapped += DISCORD_SMALL_CAPS_MAP[ch] ?? ch;
+  }
+  return mapped
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/-+/g, '-')
