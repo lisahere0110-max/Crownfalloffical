@@ -71,6 +71,7 @@ interface HomeHubProps {
   christmasEventActive?: boolean;
   onClaimDailyReward?: () => void;
   onOpenProfile?: () => void;
+  onAceFlip?: () => void;
 }
 
 export const HomeHub: React.FC<HomeHubProps> = ({
@@ -82,6 +83,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
   christmasEventActive,
   onClaimDailyReward,
   onOpenProfile,
+  onAceFlip,
 }) => {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [aceFlipped, setAceFlipped] = useState(false);
@@ -365,7 +367,10 @@ export const HomeHub: React.FC<HomeHubProps> = ({
               isFlipped={aceFlipped}
               interactiveTilt={true}
               autoShimmer={true}
-              onClick={() => setAceFlipped((p) => !p)}
+              onClick={() => {
+                setAceFlipped((p) => !p);
+                onAceFlip?.();
+              }}
               badgeText={showcaseCard ? 'SHOWCASE' : 'DECK ACE'}
             />
           </div>
@@ -391,7 +396,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
                 {rank.title} · Level {rank.level}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 {save.wins}W – {save.losses}L
               </span>
             </p>
@@ -409,7 +414,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
               <button
                 type="button"
                 onClick={handleCopyUid}
-                className="min-h-[34px] px-3 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border-strong)] hover:border-amber-400/50 text-xs font-mono text-amber-200 inline-flex items-center gap-2 cursor-pointer transition-colors"
+                className="min-h-[34px] px-3 rounded-xl bg-[var(--cf-surface)] border border-[var(--cf-border-strong)] hover:border-amber-400/50 text-xs tabular-nums text-amber-200 inline-flex items-center gap-2 cursor-pointer transition-colors"
                 title="Copy your permanent Player UID for gifts"
               >
                 <span className="text-slate-400">UID:</span>
@@ -535,7 +540,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
                 <Layers className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
                 Collection
               </span>
-              <p className="font-mono tabular-nums text-sm font-bold text-white mt-0.5">
+              <p className="tabular-nums text-sm font-bold text-white mt-0.5">
                 {discoveredCount}/{CARD_CATALOG.length}
               </p>
             </button>
@@ -549,7 +554,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
                 <Award className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                 Stages Cleared
               </span>
-              <p className="font-mono tabular-nums text-sm font-bold text-white mt-0.5">
+              <p className="tabular-nums text-sm font-bold text-white mt-0.5">
                 {save.defeatedBosses.length}/3
               </p>
             </button>
@@ -581,7 +586,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
                     <Gift className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
                     <span>Daily Reward</span>
                   </p>
-                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+                  <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
                     <span className="text-amber-300 font-semibold inline-flex items-center gap-1">
                       <Coins className="w-3.5 h-3.5" aria-hidden="true" />+{DAILY_REWARD_GOLD} Coins
                     </span>
@@ -642,10 +647,10 @@ export const HomeHub: React.FC<HomeHubProps> = ({
                     {myGuild && lvDef ? (
                       <>
                         <p className="text-xs font-bold text-white truncate">
-                          <span className="font-mono text-amber-300 mr-1.5">[{myGuild.tag}]</span>
+                          <span className="tabular-nums text-amber-300 mr-1.5">[{myGuild.tag}]</span>
                           {myGuild.name} · Lv.{myGuild.level}
                         </p>
-                        <p className="text-[11px] text-slate-300 truncate font-mono tabular-nums">
+                        <p className="text-[11px] text-slate-300 truncate tabular-nums">
                           {activeWar?.status === 'active'
                             ? `WAR LIVE · ${activeWar.challenger.stars}★ vs ${activeWar.opponent.stars}★ · ${formatWarCountdown(remainingMs)}`
                             : (guildSnapshot?.incomingChallenges && guildSnapshot.incomingChallenges.length > 0)
@@ -705,7 +710,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
               </h2>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 self-start sm:self-center px-3 py-1.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/35 text-xs font-mono tabular-nums font-bold text-amber-200">
+            <div className="inline-flex items-center gap-1.5 self-start sm:self-center px-3 py-1.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/35 text-xs tabular-nums font-bold text-amber-200">
               <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
               <span>{eventCountdown.label}</span>
             </div>
@@ -746,11 +751,11 @@ export const HomeHub: React.FC<HomeHubProps> = ({
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                   1× Santa Claus (Gold Hyper Rare)
                 </span>
-                <span className="font-mono tabular-nums font-bold text-amber-200 inline-flex items-center gap-1">
+                <span className="tabular-nums font-bold text-amber-200 inline-flex items-center gap-1">
                   <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />+
                   {CHRISTMAS_EVENT_REWARD_GOLD} Gold
                 </span>
-                <span className="font-mono tabular-nums font-bold text-sky-300 inline-flex items-center gap-1">
+                <span className="tabular-nums font-bold text-sky-300 inline-flex items-center gap-1">
                   <Gem className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />+
                   {CHRISTMAS_EVENT_REWARD_SHARDS} Shards
                 </span>
@@ -776,7 +781,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
                           {done && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
                           <span>{task.title}</span>
                         </span>
-                        <span className="font-mono tabular-nums text-slate-300">
+                        <span className="tabular-nums text-slate-300">
                           {cur}/{task.goal}
                         </span>
                       </div>
@@ -937,7 +942,7 @@ export const HomeHub: React.FC<HomeHubProps> = ({
               {/* Active Card Details & Story */}
               <div className="lg:col-span-6 min-w-0 space-y-4">
                 <div className="space-y-1.5">
-                  <p className={`text-xs font-mono tabular-nums font-semibold ${activeMeta.statClass}`}>
+                  <p className={`text-xs tabular-nums font-semibold ${activeMeta.statClass}`}>
                     {activePowerLabel}
                   </p>
                   {activeLegendCard.relationship ? (

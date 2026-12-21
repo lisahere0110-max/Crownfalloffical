@@ -135,7 +135,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
           </h1>
 
           <div className="space-y-1.5 max-w-md">
-            <div className="flex justify-between text-xs font-mono tabular-nums text-slate-300">
+            <div className="flex justify-between text-xs tabular-nums text-slate-300">
               <span>XP {save.xp}</span>
               <span>{rank.level >= 5 ? 'MAX RANK' : `Next: ${rank.nextXp} XP`}</span>
             </div>
@@ -150,19 +150,19 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
           <div className="flex flex-wrap gap-6 pt-2 text-xs">
             <div>
               <span className="text-slate-400">Wins</span>
-              <p className="font-mono tabular-nums text-base font-bold text-emerald-300">
+              <p className="tabular-nums text-base font-bold text-emerald-300">
                 {save.wins}
               </p>
             </div>
             <div>
               <span className="text-slate-400">Packs Opened</span>
-              <p className="font-mono tabular-nums text-base font-bold text-amber-300">
+              <p className="tabular-nums text-base font-bold text-amber-300">
                 {save.packsOpened}
               </p>
             </div>
             <div>
               <span className="text-slate-400">Crown Shards</span>
-              <p className="font-mono tabular-nums text-base font-bold text-sky-300">
+              <p className="tabular-nums text-base font-bold text-sky-300">
                 {save.shards}
               </p>
             </div>
@@ -192,7 +192,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
               <span className="text-[10px] text-slate-400">Permanent ID</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <code className="text-base sm:text-lg font-mono font-bold tracking-wider text-white">
+              <code className="text-base sm:text-lg tabular-nums font-bold tracking-wider text-white">
                 {save.playerUid}
               </code>
               <button
@@ -279,7 +279,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                     {CHRISTMAS_EVENT_REWARD_GOLD} Gold + {CHRISTMAS_EVENT_REWARD_SHARDS} Shards · Ends Jan 1, 2027
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/35 text-xs font-mono tabular-nums font-bold text-amber-200 self-start sm:self-center">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/35 text-xs tabular-nums font-bold text-amber-200 self-start sm:self-center">
                   <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                   <span>{countdown.label}</span>
                 </span>
@@ -299,7 +299,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                         <span className={done ? 'font-bold text-emerald-300' : 'font-bold text-white'}>
                           {task.title}
                         </span>
-                        <span className="font-mono tabular-nums text-slate-300">
+                        <span className="tabular-nums text-slate-300">
                           {cur}/{task.goal}
                         </span>
                       </div>
@@ -356,7 +356,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                 <Gift className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
                 <span>Daily Reward Check-In</span>
               </p>
-              <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
+              <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
                 <span className="text-amber-300 font-semibold inline-flex items-center gap-1">
                   <Coins className="w-3.5 h-3.5" aria-hidden="true" />+{DAILY_REWARD_GOLD} Coins
                 </span>
@@ -410,7 +410,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-white">{q.title}</h3>
-                    <span className="font-mono tabular-nums text-xs text-slate-300">
+                    <span className="tabular-nums text-xs text-slate-300">
                       {progress}/{q.goal}
                     </span>
                   </div>
@@ -424,7 +424,7 @@ export const QuestsHub: React.FC<QuestsHubProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/10">
-                  <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+                  <div className="flex items-center gap-3 text-xs tabular-nums">
                     <span className="text-amber-300 inline-flex items-center gap-1">
                       <Coins className="w-3.5 h-3.5" aria-hidden="true" />+{q.rewardGold}
                     </span>

@@ -176,12 +176,12 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
             <div>
               <p className="text-xs font-semibold text-amber-400">
                 8 Booster Series + Special Pack <span aria-hidden="true">·</span> Pity Counter:{' '}
-                <span className="font-mono tabular-nums text-white">
+                <span className="tabular-nums text-white">
                   EX guaranteed within {packsUntilGuaranteed} pack
                   {packsUntilGuaranteed > 1 ? 's' : ''}
                 </span>
                 {gameConfig.dropRateMultiplier > 1 && (
-                  <span className="ml-2 text-emerald-300 font-mono tabular-nums">
+                  <span className="ml-2 text-emerald-300 tabular-nums">
                     ({gameConfig.dropRateMultiplier.toFixed(1)}× EX Event)
                   </span>
                 )}
@@ -196,13 +196,13 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
 
             <div className="flex flex-wrap items-center gap-3">
               <span
-                className="font-mono tabular-nums text-sm font-bold text-fuchsia-300 inline-flex items-center gap-1.5"
+                className="tabular-nums text-sm font-bold text-fuchsia-300 inline-flex items-center gap-1.5"
                 title="Admin-only Special Token currency for Special Pack"
               >
                 <Crown className="w-4 h-4 text-fuchsia-400" aria-hidden="true" />
                 {specialTokens} Special
               </span>
-              <span className="font-mono tabular-nums text-sm font-bold text-amber-300 inline-flex items-center gap-1.5">
+              <span className="tabular-nums text-sm font-bold text-amber-300 inline-flex items-center gap-1.5">
                 <Coins className="w-4 h-4 text-amber-400" aria-hidden="true" />
                 {gold} Gold
               </span>
@@ -280,7 +280,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
               <div className="flex flex-col sm:flex-row items-center gap-3 w-full max-w-md lg:max-w-none">
                 <div className="rounded-xl bg-[#0D0F1B] border border-fuchsia-400/30 px-4 py-2.5 text-center sm:text-left w-full sm:w-auto">
                   <p className="text-[11px] text-slate-400">Your Special Tokens</p>
-                  <p className="font-mono tabular-nums text-xl font-bold text-fuchsia-300 inline-flex items-center gap-1.5 mt-0.5">
+                  <p className="tabular-nums text-xl font-bold text-fuchsia-300 inline-flex items-center gap-1.5 mt-0.5">
                     <Crown className="w-4 h-4 text-fuchsia-400" aria-hidden="true" />
                     <span>{specialTokens}</span>
                   </p>
@@ -350,7 +350,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                       {eff.disabled ? 'Temporarily paused by Moderator' : pack.subtitle}
                     </p>
                     <div className="flex items-center justify-between pt-0.5">
-                      <span className="font-mono tabular-nums text-xs font-bold text-amber-300">
+                      <span className="tabular-nums text-xs font-bold text-amber-300">
                         {eff.disabled ? 'CLOSED' : `${eff.cost}G`}
                       </span>
                       <div className="flex items-center gap-0.5">
@@ -385,7 +385,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                   />
                   <div className="relative z-10 flex items-center justify-between text-[11px] text-amber-200 font-semibold border-b border-amber-300/25 pb-2">
                     <span>5 CARDS</span>
-                    <span className="font-mono tabular-nums">{effectiveSelected.cost}G</span>
+                    <span className="tabular-nums">{effectiveSelected.cost}G</span>
                   </div>
 
                   <div className="relative z-10 my-auto flex flex-col items-center text-center">
@@ -506,7 +506,7 @@ export const PackOpener: React.FC<PackOpenerProps> = ({
                   {openedSpecialPack ? 'Your Special Card Pull' : 'Your 5-Card Pull'}
                 </h2>
                 {earnedShards > 0 && (
-                  <span className="text-xs font-mono tabular-nums text-sky-300 inline-flex items-center gap-1">
+                  <span className="text-xs tabular-nums text-sky-300 inline-flex items-center gap-1">
                     <Gem className="w-3.5 h-3.5" aria-hidden="true" />+{earnedShards} Duplicate
                     Shards
                   </span>

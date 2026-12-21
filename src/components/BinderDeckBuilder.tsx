@@ -50,6 +50,7 @@ interface BinderDeckBuilderProps {
   onCraftCard: (cardId: string, cost: number) => void;
   onSalvageExtras: (cardId: string, shardsGained: number) => void;
   onUpgradeCard: (cardId: string, goldCost: number, shardCost: number) => void;
+  onInspectCard?: () => void;
 }
 
 type FilterOption = 'All' | 'Trainer' | EnergyType;
@@ -70,6 +71,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
   onCraftCard,
   onSalvageExtras,
   onUpgradeCard,
+  onInspectCard,
 }) => {
   const [filter, setFilter] = useState<FilterOption>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -201,7 +203,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
         <div>
           <p className="text-xs font-semibold text-amber-400">
             Collector Binder &amp; Upgrade Forge <span aria-hidden="true">·</span>{' '}
-            <span className="font-mono tabular-nums">
+            <span className="tabular-nums">
               {ownedUniqueCount}/{CARD_CATALOG.length} Discovered
             </span>
           </p>
@@ -216,12 +218,12 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
         <div className="flex flex-wrap items-center gap-3">
           <div className="rounded-xl bg-[var(--cf-surface)] border border-amber-400/30 px-3.5 py-2 flex items-center gap-2 text-xs">
             <Coins className="w-4 h-4 text-amber-400" aria-hidden="true" />
-            <span className="font-mono tabular-nums font-bold text-amber-300">{gold}G</span>
+            <span className="tabular-nums font-bold text-amber-300">{gold}G</span>
           </div>
 
           <div className="rounded-xl bg-[var(--cf-surface)] border border-sky-400/30 px-3.5 py-2 flex items-center gap-2 text-xs">
             <Gem className="w-4 h-4 text-sky-400" aria-hidden="true" />
-            <span className="font-mono tabular-nums font-bold text-sky-300">
+            <span className="tabular-nums font-bold text-sky-300">
               {shards} Shards
             </span>
           </div>
@@ -249,7 +251,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
       <div className="rounded-2xl bg-[var(--cf-surface)] border border-[var(--cf-border)] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="font-mono tabular-nums text-sm font-bold text-white">
+            <span className="tabular-nums text-sm font-bold text-white">
               Deck {activeDeckIdx + 1}: {deck.length}/{DECK_SIZE}
             </span>
             {deckValid ? (
@@ -288,8 +290,8 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                 className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[var(--cf-surface-alt)] border border-[var(--cf-border)] hover:border-rose-400/50 text-xs text-slate-100 inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <span className="font-semibold">{c.name}</span>
-                <span className="font-mono tabular-nums text-[11px] text-sky-300">Lv.{lv}</span>
-                <span className="font-mono tabular-nums text-amber-300">×{count}</span>
+                <span className="tabular-nums text-[11px] text-sky-300">Lv.{lv}</span>
+                <span className="tabular-nums text-amber-300">×{count}</span>
                 <Minus className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
               </button>
             );
@@ -384,6 +386,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                   onClick={() => {
                     setFlippedInspect(false);
                     setInspectedCard(card);
+                    onInspectCard?.();
                   }}
                 />
               </div>
@@ -391,7 +394,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs gap-1">
                   <span className="font-semibold text-slate-100 truncate">{card.name}</span>
-                  <span className="font-mono tabular-nums text-slate-400 shrink-0">
+                  <span className="tabular-nums text-slate-400 shrink-0">
                     {isDisabled ? 'BANNED' : owned > 0 ? `×${owned}` : '0'}
                   </span>
                 </div>
@@ -408,7 +411,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                       >
                         <Minus className="w-4 h-4" aria-hidden="true" />
                       </button>
-                      <span className="font-mono tabular-nums text-[11px] font-bold text-amber-300 px-1">
+                      <span className="tabular-nums text-[11px] font-bold text-amber-300 px-1">
                         {inDeck}/2
                       </span>
                       <button
@@ -427,6 +430,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                       onClick={() => {
                         setFlippedInspect(false);
                         setInspectedCard(card);
+                        onInspectCard?.();
                       }}
                       className="w-full min-h-[34px] rounded-lg bg-[var(--cf-surface-alt)] border border-amber-400/30 text-[11px] font-semibold text-amber-200 hover:bg-[var(--cf-surface-hover)] inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
@@ -482,7 +486,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
       {/* Pagination Bar */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between gap-4 pt-2 border-t border-white/10">
-          <p className="text-xs text-slate-400 font-mono tabular-nums">
+          <p className="text-xs text-slate-400 tabular-nums">
             Showing {(safePage - 1) * PAGE_SIZE + 1}–
             {Math.min(safePage * PAGE_SIZE, filteredCards.length)} of {filteredCards.length} cards
           </p>
@@ -496,7 +500,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span>Prev</span>
             </button>
-            <span className="font-mono tabular-nums text-xs text-slate-300 px-2">
+            <span className="tabular-nums text-xs text-slate-300 px-2">
               {safePage}/{totalPages}
             </span>
             <button
@@ -553,7 +557,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                       {inspectedCard.name}
                     </h2>
                     {inspectedCard.kind === 'Creature' && (
-                      <p className="font-mono tabular-nums text-xs text-slate-300 mt-1">
+                      <p className="tabular-nums text-xs text-slate-300 mt-1">
                         HP {getEffectiveCardStats(inspectedCard, inspectedLevel, cardOverrides).hp} · ATK{' '}
                         {getEffectiveCardStats(inspectedCard, inspectedLevel, cardOverrides).atk}
                         {inspectedMatrix && (
@@ -623,7 +627,7 @@ export const BinderDeckBuilder: React.FC<BinderDeckBuilderProps> = ({
                               )}
                               {ab.name}
                             </span>
-                            <span className="font-mono tabular-nums text-[10px] font-semibold">
+                            <span className="tabular-nums text-[10px] font-semibold">
                               {unlocked ? 'ACTIVE' : `Lv.${ab.unlockLevel}`}
                             </span>
                           </div>

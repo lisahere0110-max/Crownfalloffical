@@ -285,7 +285,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyUid}
-                  className="min-h-[34px] px-3 rounded-xl bg-black/40 border border-white/15 hover:border-amber-400/50 text-xs font-mono text-amber-200 inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[34px] px-3 rounded-xl bg-black/40 border border-white/15 hover:border-amber-400/50 text-xs tabular-nums text-amber-200 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>{save.playerUid}</span>
                   {uidCopied ? (
@@ -306,7 +306,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {/* XP + Stats Row */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-3 border-t border-white/10 items-center">
               <div className="md:col-span-5 space-y-1.5">
-                <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-200">
+                <div className="flex justify-between text-[11px] tabular-nums text-slate-200">
                   <span>XP {save.xp}</span>
                   <span>{rank.level >= 5 ? 'MAX RANK' : `Next: ${rank.nextXp} XP`}</span>
                 </div>
@@ -321,25 +321,25 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <div className="md:col-span-7 grid grid-cols-4 gap-2 text-center">
                 <div className="rounded-xl bg-black/30 px-2 py-2">
                   <span className="text-[10px] text-slate-400 block">Wins</span>
-                  <span className="font-mono tabular-nums text-sm font-bold text-emerald-300">
+                  <span className="tabular-nums text-sm font-bold text-emerald-300">
                     {save.wins}
                   </span>
                 </div>
                 <div className="rounded-xl bg-black/30 px-2 py-2">
                   <span className="text-[10px] text-slate-400 block">Win Rate</span>
-                  <span className="font-mono tabular-nums text-sm font-bold text-amber-300">
+                  <span className="tabular-nums text-sm font-bold text-amber-300">
                     {winRate}%
                   </span>
                 </div>
                 <div className="rounded-xl bg-black/30 px-2 py-2">
                   <span className="text-[10px] text-slate-400 block">Cards</span>
-                  <span className="font-mono tabular-nums text-sm font-bold text-sky-300">
+                  <span className="tabular-nums text-sm font-bold text-sky-300">
                     {discoveredCount}/{CARD_CATALOG.length}
                   </span>
                 </div>
                 <div className="rounded-xl bg-black/30 px-2 py-2">
                   <span className="text-[10px] text-slate-400 block">Packs</span>
-                  <span className="font-mono tabular-nums text-sm font-bold text-white">
+                  <span className="tabular-nums text-sm font-bold text-white">
                     {save.packsOpened}
                   </span>
                 </div>
@@ -375,7 +375,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <label htmlFor="profile-name-input" className="text-xs font-bold text-white">
                 Display Name (Free for All Players)
               </label>
-              <span className="text-[11px] font-mono tabular-nums text-slate-400">
+              <span className="text-[11px] tabular-nums text-slate-400">
                 {nameDraft.length}/18
               </span>
             </div>
@@ -571,7 +571,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <label htmlFor="profile-bio-input" className="text-xs font-bold text-white">
                     Custom Profile Bio
                   </label>
-                  <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                  <span className="text-[10px] tabular-nums text-slate-400">
                     {profileDraft.bio.length}/120
                   </span>
                 </div>

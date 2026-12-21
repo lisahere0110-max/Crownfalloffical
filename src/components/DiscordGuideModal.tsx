@@ -70,10 +70,10 @@ export const DiscordGuideModal: React.FC<DiscordGuideModalProps> = ({
         {originUrl && (
           <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3 py-2.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+              <p className="text-[11px] text-slate-400 font-semibold">
                 Current App Origin
               </p>
-              <p className="text-xs font-mono text-sky-300 truncate">{originUrl}</p>
+              <p className="text-xs tabular-nums text-sky-300 truncate">{originUrl}</p>
             </div>
             <button
               type="button"

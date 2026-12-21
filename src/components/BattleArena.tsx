@@ -261,6 +261,7 @@ interface BattleArenaProps {
   onTrackEvolution: () => void;
   onTrackWeaknessHit: () => void;
   onGoToPacks: () => void;
+  onGuideClash?: () => void;
 }
 
 function makeLocalId(prefix: string): string {
@@ -471,7 +472,7 @@ const ArenaLaneCard: React.FC<{
 
       {/* Floating Damage / Buff Popup */}
       {popupText && (
-        <span className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-lg bg-rose-600 text-white font-mono tabular-nums text-[11px] font-bold shadow-lg whitespace-nowrap">
+        <span className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-lg bg-rose-600 text-white tabular-nums text-[11px] font-bold shadow-lg whitespace-nowrap">
           {popupText}
         </span>
       )}
@@ -482,7 +483,7 @@ const ArenaLaneCard: React.FC<{
           <p className="text-[10px] sm:text-xs font-bold text-white truncate drop-shadow">
             {card.name}
           </p>
-          <p className="font-mono tabular-nums text-[9px] text-amber-300 font-semibold">
+          <p className="tabular-nums text-[9px] text-amber-300 font-semibold">
             Lv.{unit.level}
           </p>
         </div>
@@ -501,7 +502,7 @@ const ArenaLaneCard: React.FC<{
           </p>
         )}
 
-        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+        <div className="flex items-center justify-between text-[10px] tabular-nums">
           <span className="font-bold text-amber-300">{unit.atk} ATK</span>
           <div className="flex items-center gap-1">
             {unit.burned && <Flame className="w-3 h-3 text-orange-400" aria-hidden="true" />}
@@ -544,6 +545,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   onTrackEvolution,
   onTrackWeaknessHit,
   onGoToPacks,
+  onGuideClash,
 }) => {
   const [mode, setMode] = useState<'LOBBY' | 'BOT' | 'PVP'>('LOBBY');
   const [activeBot, setActiveBot] = useState<BotChallenger>(BOT_CHALLENGERS[0]);
@@ -741,6 +743,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
     setIsClashing(true);
     setSelectedHandIdx(null);
+    onGuideClash?.();
 
     const weather = roomView.weather ?? 'Standard';
     const workingSelf: PlayerBattleState = structuredClone(roomView.self);
@@ -1515,7 +1518,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <span aria-hidden="true" className="text-slate-600">
                     ·
                   </span>
-                  <span className="text-amber-300 font-mono tabular-nums">
+                  <span className="text-amber-300 tabular-nums">
                     +{ARENA_MASTER_BOT.rewardGold}G per Win
                   </span>
                   <span aria-hidden="true" className="text-slate-600">
@@ -1535,7 +1538,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   {ARENA_MASTER_BOT.description}
                 </p>
 
-                <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-mono tabular-nums">
+                <div className="flex flex-wrap items-center gap-4 pt-1 text-xs tabular-nums">
                   <span className={unlocked ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
                     Stages Cleared: {stagesClearedCount}/{BOT_CHALLENGERS.length}
                   </span>
@@ -1604,7 +1607,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   <span aria-hidden="true" className="text-slate-600">
                     ·
                   </span>
-                  <span className="text-emerald-300 font-mono tabular-nums">
+                  <span className="text-emerald-300 tabular-nums">
                     Min {MIN_WAGER_COINS} Coins · 2× Winner Pot
                   </span>
                 </div>
@@ -1622,7 +1625,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   active deck—starter cards vs. newcomers, upgraded EX legends vs. pros!
                 </p>
 
-                <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums">
+                <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
                   <span className="text-sky-300 font-semibold">
                     Your Deck Avg: Lv. {adaptive.avgPlayerLv.toFixed(1)}
                   </span>
@@ -1638,7 +1641,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               <div className="lg:col-span-5 min-w-0 space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-300 font-semibold">Choose Your Stake</span>
-                  <span className="font-mono tabular-nums text-amber-300 font-bold">
+                  <span className="tabular-nums text-amber-300 font-bold">
                     Balance: {playerGold} Coins
                   </span>
                 </div>
@@ -1650,7 +1653,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       type="button"
                       disabled={playerGold < preset}
                       onClick={() => setWagerInput(preset)}
-                      className={`min-h-[36px] rounded-xl font-mono tabular-nums text-xs font-bold transition-colors ${
+                      className={`min-h-[36px] rounded-xl tabular-nums text-xs font-bold transition-colors ${
                         wagerInput === preset
                           ? 'bg-amber-400 text-slate-950'
                           : 'bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] text-slate-200 hover:border-amber-400/50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer'
@@ -1673,7 +1676,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       const val = Math.floor(Number(e.target.value) || 0);
                       setWagerInput(val);
                     }}
-                    className="w-28 min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-sm font-mono tabular-nums font-bold text-white focus:outline-none focus:border-amber-400"
+                    className="w-28 min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-sm tabular-nums font-bold text-white focus:outline-none focus:border-amber-400"
                   />
                   <button
                     type="button"
@@ -1748,7 +1751,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
                 placeholder="Room Code (e.g. X7K2)"
                 maxLength={12}
-                className="flex-1 min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-sm font-mono uppercase text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                className="flex-1 min-h-[44px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-sm tabular-nums uppercase text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
               />
               <button
                 type="button"
@@ -1779,7 +1782,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             Share Room Code
           </h2>
           <div className="flex items-center justify-center gap-3">
-            <span className="font-mono tabular-nums text-3xl font-bold tracking-widest text-amber-300 px-5 py-2.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/40">
+            <span className="tabular-nums text-3xl font-bold tracking-widest text-amber-300 px-5 py-2.5 rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/40">
               {roomView.code}
             </span>
             <button
@@ -1837,7 +1840,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <span className="font-bold text-white truncate">
               {opponent?.name ?? 'Opponent'}
             </span>
-            <div className="relative flex items-center gap-1.5 font-mono tabular-nums font-bold text-rose-300 shrink-0">
+            <div className="relative flex items-center gap-1.5 tabular-nums font-bold text-rose-300 shrink-0">
               {lanePopups['opp-leader'] && (
                 <span className="absolute -bottom-6 right-0 z-30 px-2 py-0.5 rounded bg-rose-600 text-white text-[11px]">
                   {lanePopups['opp-leader']}
@@ -1936,7 +1939,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       {mode === 'PVP' && roomView.status === 'PLAYING' && (
         <div className="rounded-xl bg-[var(--cf-surface)] border border-sky-400/25 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div className="flex flex-wrap items-center gap-2 text-slate-200 min-w-0">
-            <span className="font-bold text-amber-300 font-mono tabular-nums">
+            <span className="font-bold text-amber-300 tabular-nums">
               Round {roomView.roundNumber ?? 1}
             </span>
             <span aria-hidden="true" className="text-slate-600">
@@ -1968,7 +1971,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           </div>
 
           {isOpeningDeploy && (
-            <div className="flex items-center gap-2 font-mono tabular-nums text-indigo-200 shrink-0">
+            <div className="flex items-center gap-2 tabular-nums text-indigo-200 shrink-0">
               <span>
                 Opp Cards Placed: {roomView.opponentOpeningDeployedCount ?? 0}/3
               </span>
@@ -2089,7 +2092,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
               ) : null}
               <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-              <span className="font-mono tabular-nums text-amber-300 shrink-0">
+              <span className="tabular-nums text-amber-300 shrink-0">
                 {self.mana}/{self.maxMana} Energy
               </span>
               {isPremium && (
@@ -2098,7 +2101,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </span>
               )}
             </span>
-            <span className="relative font-mono tabular-nums font-bold text-emerald-300">
+            <span className="relative tabular-nums font-bold text-emerald-300">
               {lanePopups['self-leader'] && (
                 <span className="absolute -top-6 right-0 z-30 px-2 py-0.5 rounded bg-rose-600 text-white text-[11px]">
                   {lanePopups['self-leader']}
@@ -2191,10 +2194,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               }`}
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="font-mono tabular-nums text-xs font-bold text-amber-300">
+                <span className="tabular-nums text-xs font-bold text-amber-300">
                   {effectiveCost}⚡
                 </span>
-                <span className="font-mono tabular-nums text-[10px] text-sky-300">Lv.{lvl}</span>
+                <span className="tabular-nums text-[10px] text-sky-300">Lv.{lvl}</span>
                 <EnergyBadge type={card.element} size="xs" />
               </div>
 
@@ -2211,7 +2214,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
               <div className="min-w-0">
                 <p className="text-[11px] font-bold text-white truncate">{card.name}</p>
-                <p className="text-[10px] font-mono tabular-nums text-slate-300 truncate">
+                <p className="text-[10px] tabular-nums text-slate-300 truncate">
                   {card.kind === 'Trainer'
                     ? 'Item Spell'
                     : hasEvoMatch
@@ -2261,19 +2264,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-white/10 text-xs">
                 <div>
                   <span className="text-[10px] text-slate-400">Damage</span>
-                  <p className="font-mono tabular-nums font-bold text-white">
+                  <p className="tabular-nums font-bold text-white">
                     {matchStats.damageDealt}
                   </p>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400">Card KOs</span>
-                  <p className="font-mono tabular-nums font-bold text-amber-300">
+                  <p className="tabular-nums font-bold text-amber-300">
                     {matchStats.kos}
                   </p>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400">×2 Hits</span>
-                  <p className="font-mono tabular-nums font-bold text-rose-300">
+                  <p className="tabular-nums font-bold text-rose-300">
                     {matchStats.weaknessHits}
                   </p>
                 </div>

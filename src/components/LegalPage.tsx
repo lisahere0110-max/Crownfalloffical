@@ -55,7 +55,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({
               onBackToApp();
             }}
             style={{ fontFamily: 'var(--font-display)' }}
-            className="text-lg font-bold tracking-wide text-[var(--cf-header-accent)] whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+            className="text-lg font-bold tracking-tight text-[var(--cf-header-accent)] whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
           >
             {doc.appName}
           </a>
@@ -141,8 +141,8 @@ export const LegalPage: React.FC<LegalPageProps> = ({
                   className="text-lg sm:text-xl font-bold text-slate-50"
                 >
                   <span
-                    className="mr-2 text-sm text-[var(--cf-header-accent)] tabular-nums"
-                    style={{ fontFamily: 'var(--font-mono)' }}
+                    className="mr-2 text-base text-[var(--cf-header-accent)] tabular-nums"
+                    style={{ fontFamily: 'var(--font-display)' }}
                   >
                     {section.number}.
                   </span>
@@ -204,7 +204,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({
                   ) : (
                     <Copy className="w-4 h-4" aria-hidden="true" />
                   )}
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>
+                  <span className="font-semibold">
                     {copied ? 'Email Copied' : doc.contactEmail}
                   </span>
                 </button>
@@ -236,10 +236,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({
                     href={`#${section.id}`}
                     className="text-slate-400 hover:text-[var(--cf-header-accent)] transition-colors flex items-start gap-2 leading-snug"
                   >
-                    <span
-                      className="text-slate-500 tabular-nums shrink-0"
-                      style={{ fontFamily: 'var(--font-mono)' }}
-                    >
+                    <span className="text-slate-500 tabular-nums shrink-0 font-semibold">
                       {section.number}.
                     </span>
                     <span>{section.heading}</span>

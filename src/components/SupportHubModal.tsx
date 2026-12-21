@@ -302,7 +302,7 @@ export const SupportHubModal: React.FC<SupportHubModalProps> = ({
               <p className="text-xs sm:text-sm text-slate-300 max-w-sm mx-auto leading-relaxed">
                 Our moderators received your message and will review it shortly.
               </p>
-              <p className="text-[11px] font-mono text-amber-300 bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] rounded-xl px-3 py-1.5 inline-block">
+              <p className="text-[11px] tabular-nums text-amber-300 bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] rounded-xl px-3 py-1.5 inline-block">
                 Ticket ID: {sentTicketId}
               </p>
               <div className="pt-2 flex items-center justify-center gap-2.5">
@@ -330,7 +330,7 @@ export const SupportHubModal: React.FC<SupportHubModalProps> = ({
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
                   Sending as <strong className="text-white">{playerName}</strong>
                 </span>
-                <span className="font-mono text-amber-300">{playerUid}</span>
+                <span className="tabular-nums text-amber-300">{playerUid}</span>
               </div>
 
               {tab === 'buy_premium' && (
@@ -359,7 +359,7 @@ export const SupportHubModal: React.FC<SupportHubModalProps> = ({
                               </span>
                               <span>{plan.name}</span>
                             </span>
-                            <span className="text-xs font-mono tabular-nums font-bold text-amber-300">
+                            <span className="text-xs tabular-nums font-bold text-amber-300">
                               {plan.priceLabel}
                             </span>
                           </div>
@@ -493,7 +493,7 @@ export const SupportHubModal: React.FC<SupportHubModalProps> = ({
                   }
                   className="w-full px-3 py-2.5 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border-strong)] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 resize-y"
                 />
-                <p className="text-[10px] text-slate-400 text-right font-mono tabular-nums">
+                <p className="text-[10px] text-slate-400 text-right tabular-nums">
                   {message.length}/1000
                 </p>
               </div>

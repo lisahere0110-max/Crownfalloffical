@@ -594,17 +594,18 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                 <GuildCrest crestId={myApplication.crestId} size="sm" />
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-amber-300">
+                    <span className="tabular-nums text-xs font-bold text-amber-300">
                       [{myApplication.guildTag}]
                     </span>
                     <span className="text-sm font-bold text-white">{myApplication.guildName}</span>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
                     <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                      className={`text-xs font-semibold capitalize ${
                         myApplication.status === 'pending'
-                          ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                          ? 'text-amber-300'
                           : myApplication.status === 'approved'
-                            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
-                            : 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
+                            ? 'text-emerald-300'
+                            : 'text-rose-300'
                       }`}
                     >
                       {myApplication.status === 'pending'
@@ -718,23 +719,27 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           <GuildCrest crestId={g.crestId} size="md" />
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs font-bold text-amber-300">
+                              <span className="tabular-nums text-xs font-bold text-amber-300">
                                 [{g.tag}]
                               </span>
                               <h3 className="text-sm sm:text-base font-bold text-white truncate">
                                 {g.name}
                               </h3>
-                              <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 font-mono text-[10px] font-bold text-amber-200">
-                                Lv.{g.level}
+                              <span aria-hidden="true" className="text-slate-600">·</span>
+                              <span className="tabular-nums text-xs font-semibold text-amber-300">
+                                Lv. {g.level}
                               </span>
                               {g.inWar && (
-                                <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-[10px] font-bold text-rose-200">
-                                  In 24h War
-                                </span>
+                                <>
+                                  <span aria-hidden="true" className="text-slate-600">·</span>
+                                  <span className="text-xs font-semibold text-rose-300">
+                                    In 24h War
+                                  </span>
+                                </>
                               )}
                             </div>
                             <p className="text-xs text-slate-300 line-clamp-2">{g.motto}</p>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 font-mono tabular-nums pt-1">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 tabular-nums pt-1">
                               <span>
                                 Members {g.memberCount}/{g.maxMembers}
                               </span>
@@ -791,7 +796,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                 <div className="flex items-center gap-2.5 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2.5 shrink-0">
                   <GuildCrest crestId={appCrest} size="sm" />
                   <div className="text-xs">
-                    <div className="font-mono font-bold text-amber-300">
+                    <div className="tabular-nums font-bold text-amber-300">
                       [{normalizeGuildTag(appTag) || 'TAG'}]
                     </div>
                     <div className="font-bold text-white truncate max-w-[140px]">
@@ -830,7 +835,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                     value={appTag}
                     onChange={(e) => setAppTag(normalizeGuildTag(e.target.value))}
                     placeholder="e.g. STAR"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] font-mono uppercase text-sm text-amber-300 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] tabular-nums uppercase text-sm text-amber-300 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                   />
                 </div>
               </div>
@@ -953,7 +958,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                     <GuildCrest crestId={myGuild.crestId} size="lg" />
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs sm:text-sm font-bold text-amber-300">
+                        <span className="tabular-nums text-xs sm:text-sm font-bold text-amber-300">
                           [{myGuild.tag}]
                         </span>
                         <h2
@@ -962,19 +967,20 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                         >
                           {myGuild.name}
                         </h2>
-                        <span className="px-2.5 py-0.5 rounded-lg bg-amber-500/15 border border-amber-400/45 font-mono text-xs font-bold text-amber-200">
+                        <span aria-hidden="true" className="text-slate-600">·</span>
+                        <span className="tabular-nums text-sm font-semibold text-amber-300">
                           Level {myGuild.level}
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm text-slate-300">{myGuild.motto}</p>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 pt-1">
-                        <span className="font-mono tabular-nums">
+                        <span className="tabular-nums">
                           Members: <strong className="text-white">{myGuild.members.length}/{lvDef.maxMembers}</strong>
                         </span>
-                        <span className="font-mono tabular-nums text-amber-300">
+                        <span className="tabular-nums text-amber-300">
                           +{lvDef.bonusWinGold} Win Gold Bonus
                         </span>
-                        <span className="font-mono tabular-nums text-sky-300">
+                        <span className="tabular-nums text-sky-300">
                           War Payout ×{lvDef.warRewardMultiplier}
                         </span>
                       </div>
@@ -984,14 +990,14 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                   {/* Quick Stats + Leave */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3 py-2 text-center min-w-[76px]">
-                      <div className="text-[10px] text-slate-400 uppercase font-semibold">Trophies</div>
-                      <div className="font-mono tabular-nums text-sm font-bold text-amber-300">
+                      <div className="text-[11px] text-slate-400 font-semibold">Trophies</div>
+                      <div className="tabular-nums text-sm font-bold text-amber-300">
                         {myGuild.trophies}
                       </div>
                     </div>
                     <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3 py-2 text-center min-w-[76px]">
-                      <div className="text-[10px] text-slate-400 uppercase font-semibold">War Wins</div>
-                      <div className="font-mono tabular-nums text-sm font-bold text-emerald-300">
+                      <div className="text-[11px] text-slate-400 font-semibold">War Wins</div>
+                      <div className="tabular-nums text-sm font-bold text-emerald-300">
                         {myGuild.warsWon}/{myGuild.warsPlayed}
                       </div>
                     </div>
@@ -1176,7 +1182,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                             {entry.senderName}
                             {entry.senderRole ? ` · ${GUILD_ROLE_LABELS[entry.senderRole]}` : ''}
                           </span>
-                          <span className="font-mono text-[10px] text-slate-500">
+                          <span className="tabular-nums text-[10px] text-slate-500">
                             {new Date(entry.createdAtMs).toLocaleTimeString([], {
                               hour: '2-digit',
                               minute: '2-digit',
@@ -1232,23 +1238,25 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                               <span className="text-xs sm:text-sm font-bold text-white truncate">
                                 {m.name}
                               </span>
+                              <span aria-hidden="true" className="text-slate-600">·</span>
                               <span
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                className={`text-[11px] font-semibold ${
                                   m.role === 'leader'
-                                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                                    ? 'text-amber-300'
                                     : m.role === 'co_leader'
-                                      ? 'bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/35'
+                                      ? 'text-fuchsia-300'
                                       : m.role === 'elder'
-                                        ? 'bg-sky-500/20 text-sky-200 border border-sky-400/35'
-                                        : 'bg-white/5 text-slate-300 border border-white/10'
+                                        ? 'text-sky-300'
+                                        : 'text-slate-400'
                                 }`}
                               >
                                 {GUILD_ROLE_LABELS[m.role]}
                               </span>
-                              <code className="text-[10px] text-slate-400">{m.playerUid}</code>
+                              <span aria-hidden="true" className="text-slate-600">·</span>
+                              <span className="text-[11px] tabular-nums text-slate-400">{m.playerUid}</span>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-slate-400">
+                            <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums text-slate-400">
                               <span className="text-amber-300">{m.donatedCoins}G Donated</span>
                               <span className="text-sky-300">{m.donatedShards}S Donated</span>
                               <span className="text-rose-300">
@@ -1317,7 +1325,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                         <Coins className="w-5 h-5 text-amber-400" aria-hidden="true" />
                         <span>Guild Treasury Vault</span>
                       </h3>
-                      <span className="text-xs text-slate-400 font-mono tabular-nums">
+                      <span className="text-xs text-slate-400 tabular-nums">
                         Lifetime Donated: {myGuild.treasury.totalCoinsDonated}G · {myGuild.treasury.totalShardsDonated}S
                       </span>
                     </div>
@@ -1328,7 +1336,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           <Coins className="w-4 h-4 text-amber-400" aria-hidden="true" />
                           <span>Treasury Coins</span>
                         </div>
-                        <div className="font-mono tabular-nums text-2xl font-bold text-amber-300 mt-1">
+                        <div className="tabular-nums text-2xl font-bold text-amber-300 mt-1">
                           {myGuild.treasury.coins}
                         </div>
                       </div>
@@ -1338,7 +1346,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           <Gem className="w-4 h-4 text-sky-400" aria-hidden="true" />
                           <span>Treasury Shards</span>
                         </div>
-                        <div className="font-mono tabular-nums text-2xl font-bold text-sky-300 mt-1">
+                        <div className="tabular-nums text-2xl font-bold text-sky-300 mt-1">
                           {myGuild.treasury.shards}
                         </div>
                       </div>
@@ -1369,7 +1377,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono tabular-nums">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs tabular-nums">
                           <div className="space-y-1">
                             <div className="flex justify-between text-amber-200">
                               <span>Coins Goal</span>
@@ -1424,7 +1432,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                       <h3 className="text-sm sm:text-base font-bold text-white">
                         Donate to Guild Treasury
                       </h3>
-                      <span className="text-xs font-mono tabular-nums text-slate-300">
+                      <span className="text-xs tabular-nums text-slate-300">
                         Your Wallet: <strong className="text-amber-300">{playerGold}G</strong> ·{' '}
                         <strong className="text-sky-300">{playerShards}S</strong>
                       </span>
@@ -1474,7 +1482,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           max={25000}
                           value={donateCoinsInput}
                           onChange={(e) => setDonateCoinsInput(e.target.value)}
-                          className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] font-mono text-xs text-white"
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] tabular-nums text-xs text-white"
                         />
                       </div>
                       <div>
@@ -1485,7 +1493,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           max={25000}
                           value={donateShardsInput}
                           onChange={(e) => setDonateShardsInput(e.target.value)}
-                          className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] font-mono text-xs text-white"
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] tabular-nums text-xs text-white"
                         />
                       </div>
                       <div className="flex items-end">
@@ -1525,12 +1533,12 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono font-bold text-amber-300 w-5">
+                            <span className="tabular-nums font-bold text-amber-300 w-5">
                               #{idx + 1}
                             </span>
                             <span className="font-bold text-white truncate">{m.name}</span>
                           </div>
-                          <div className="font-mono tabular-nums text-[11px] shrink-0">
+                          <div className="tabular-nums text-[11px] shrink-0">
                             <span className="text-amber-300">{m.donatedCoins}G</span>{' '}
                             <span className="text-slate-500">·</span>{' '}
                             <span className="text-sky-300">{m.donatedShards}S</span>
@@ -1570,7 +1578,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                             <span>Guild War in Progress (Live PvP Clash)</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <div className="px-3 py-1 rounded-lg bg-[var(--cf-surface-deep)] border border-amber-400/40 font-mono tabular-nums text-xs font-bold text-amber-300 inline-flex items-center gap-1.5">
+                            <div className="px-3 py-1 rounded-lg bg-[var(--cf-surface-deep)] border border-amber-400/40 tabular-nums text-xs font-bold text-amber-300 inline-flex items-center gap-1.5">
                               <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>{formatWarCountdown(remainingMs)} remaining</span>
                             </div>
@@ -1594,7 +1602,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                               <Trophy className="w-5 h-5" aria-hidden="true" />
                             </div>
                             <div>
-                              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
+                              <div className="text-xs font-semibold text-amber-300/90">
                                 Total Treasury War Pot
                               </div>
                               <div className="text-base sm:text-lg font-black text-white flex items-center gap-2">
@@ -1615,13 +1623,13 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-emerald-400/35 p-4 flex items-center gap-3">
                             <GuildCrest crestId={ourSide.crestId} size="md" />
                             <div className="min-w-0">
-                              <div className="font-mono text-[11px] text-emerald-300 font-bold">
+                              <div className="tabular-nums text-[11px] text-emerald-300 font-bold">
                                 [{ourSide.guildTag}] · Lv.{ourSide.guildLevel}
                               </div>
                               <div className="text-sm font-bold text-white truncate">
                                 {ourSide.guildName}
                               </div>
-                              <div className="font-mono tabular-nums text-xs text-amber-300 mt-1">
+                              <div className="tabular-nums text-xs text-amber-300 mt-1">
                                 {ourSide.stars}★ · {ourSide.points} Pts ({ourSide.battlesWon} Wins)
                               </div>
                             </div>
@@ -1652,14 +1660,14 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-rose-400/35 p-4 flex items-center gap-3">
                             <GuildCrest crestId={enemySide.crestId} size="md" />
                             <div className="min-w-0">
-                              <div className="font-mono text-[11px] text-rose-300 font-bold">
+                              <div className="tabular-nums text-[11px] text-rose-300 font-bold">
                                 [{enemySide.guildTag}] · Lv.{enemySide.guildLevel}{' '}
                                 {enemySide.isNpc ? '· NPC Rival' : '· Live Guild'}
                               </div>
                               <div className="text-sm font-bold text-white truncate">
                                 {enemySide.guildName}
                               </div>
-                              <div className="font-mono tabular-nums text-xs text-rose-200 mt-1">
+                              <div className="tabular-nums text-xs text-rose-200 mt-1">
                                 {enemySide.stars}★ · {enemySide.points} Pts ({enemySide.battlesWon} Wins)
                               </div>
                             </div>
@@ -1698,7 +1706,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                                 className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3 py-2 flex items-center justify-between text-xs"
                               >
                                 <span className="font-bold text-white truncate">{c.name}</span>
-                                <span className="font-mono tabular-nums text-amber-300">
+                                <span className="tabular-nums text-amber-300">
                                   {c.stars}★ · {c.points} pts ({c.wins}W)
                                 </span>
                               </div>
@@ -1721,7 +1729,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                                 className="rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3 py-2 flex items-center justify-between text-xs"
                               >
                                 <span className="font-bold text-white truncate">{c.name}</span>
-                                <span className="font-mono tabular-nums text-rose-200">
+                                <span className="tabular-nums text-rose-200">
                                   {c.stars}★ · {c.points} pts ({c.wins}W)
                                 </span>
                               </div>
@@ -1768,7 +1776,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                                   <GuildCrest crestId={ch.fromCrestId} size="md" />
                                   <div>
                                     <div className="flex items-center gap-2">
-                                      <span className="font-mono text-xs font-bold text-amber-300">
+                                      <span className="tabular-nums text-xs font-bold text-amber-300">
                                         [{ch.fromGuildTag}]
                                       </span>
                                       <span className="text-sm font-bold text-white">
@@ -1783,7 +1791,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
 
                                 <div className="text-right">
                                   <div className="text-xs text-slate-300">Matching Stake Required:</div>
-                                  <div className="text-sm font-bold text-amber-300 font-mono">
+                                  <div className="text-sm font-bold text-amber-300 tabular-nums">
                                     💰 {ch.wagerCoins.toLocaleString()} Coins
                                     {ch.wagerShards > 0 && <span className="text-sky-300"> · 🔷 {ch.wagerShards} Shards</span>}
                                   </div>
@@ -1803,7 +1811,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                               )}
 
                               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
-                                <div className="text-[11px] text-slate-400 font-mono">
+                                <div className="text-[11px] text-slate-400 tabular-nums">
                                   Expires in {formatWarCountdown(remainingMs)}
                                 </div>
 
@@ -1851,7 +1859,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                             Outgoing War Challenge Awaiting Response
                           </h4>
                         </div>
-                        <span className="text-xs font-mono text-sky-300">
+                        <span className="text-xs tabular-nums text-sky-300">
                           Pending rival Guild officer acceptance
                         </span>
                       </div>
@@ -1861,7 +1869,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           <GuildCrest crestId={snapshot.outgoingChallenge.toCrestId} size="md" />
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="font-mono text-xs font-bold text-sky-300">
+                              <span className="tabular-nums text-xs font-bold text-sky-300">
                                 [{snapshot.outgoingChallenge.toGuildTag}]
                               </span>
                               <span className="text-sm font-bold text-white">
@@ -1869,9 +1877,9 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                               </span>
                             </div>
                             <div className="text-xs text-slate-300 mt-0.5">
-                              Escrowed Treasury Wager: <strong className="text-amber-300 font-mono">💰 {snapshot.outgoingChallenge.wagerCoins.toLocaleString()} Coins</strong>
+                              Escrowed Treasury Wager: <strong className="text-amber-300 tabular-nums">💰 {snapshot.outgoingChallenge.wagerCoins.toLocaleString()} Coins</strong>
                               {snapshot.outgoingChallenge.wagerShards > 0 && (
-                                <span> · <strong className="text-sky-300 font-mono">🔷 {snapshot.outgoingChallenge.wagerShards} Shards</strong></span>
+                                <span> · <strong className="text-sky-300 tabular-nums">🔷 {snapshot.outgoingChallenge.wagerShards} Shards</strong></span>
                               )}
                               <span className="text-slate-400"> · Duration: {snapshot.outgoingChallenge.durationHours}h</span>
                             </div>
@@ -1907,8 +1915,8 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                         </div>
 
                         <div className="rounded-xl bg-[var(--cf-surface-deep)] border border-amber-400/40 px-3.5 py-2 text-right">
-                          <div className="text-[10px] uppercase font-bold text-slate-400">Available Guild Treasury</div>
-                          <div className="text-sm font-mono font-bold text-amber-300">
+                          <div className="text-[11px] font-semibold text-slate-400">Available Guild Treasury</div>
+                          <div className="text-sm tabular-nums font-bold text-amber-300">
                             💰 {myGuild.treasury.coins.toLocaleString()} Coins · 🔷 {myGuild.treasury.shards.toLocaleString()} Shards
                           </div>
                         </div>
@@ -1947,7 +1955,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                                     <GuildCrest crestId={g.crestId} size="sm" />
                                     <div className="min-w-0 flex-1">
                                       <div className="flex items-center justify-between">
-                                        <span className="font-mono text-xs font-bold text-amber-300">[{g.tag}]</span>
+                                        <span className="tabular-nums text-xs font-bold text-amber-300">[{g.tag}]</span>
                                         <span className="text-[10px] text-slate-400">Lv.{g.level}</span>
                                       </div>
                                       <div className="text-xs font-bold text-white truncate">{g.name}</div>
@@ -1970,7 +1978,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                           <label className="block text-xs font-semibold text-slate-200">
                             2. Choose Treasury Coins Wager (Funds Escrowed upon Sending)
                           </label>
-                          <span className="text-xs text-amber-300 font-mono">
+                          <span className="text-xs text-amber-300 tabular-nums">
                             Max: {myGuild.treasury.coins.toLocaleString()} Coins
                           </span>
                         </div>
@@ -1983,7 +1991,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                               type="button"
                               disabled={myGuild.treasury.coins < amt}
                               onClick={() => setChallengeWagerCoins(String(amt))}
-                              className={`px-3 py-1 rounded-lg text-xs font-mono font-bold border transition-colors cursor-pointer ${
+                              className={`px-3 py-1 rounded-lg text-xs tabular-nums font-bold border transition-colors cursor-pointer ${
                                 challengeWagerCoins === String(amt)
                                   ? 'bg-amber-400 text-slate-950 border-amber-300'
                                   : 'bg-[var(--cf-surface-deep)] text-slate-200 border-[var(--cf-border)] hover:border-amber-400/40 disabled:opacity-40'
@@ -1996,7 +2004,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                             type="button"
                             disabled={myGuild.treasury.coins === 0}
                             onClick={() => setChallengeWagerCoins(String(myGuild.treasury.coins))}
-                            className="px-3 py-1 rounded-lg text-xs font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/30 cursor-pointer"
+                            className="px-3 py-1 rounded-lg text-xs tabular-nums font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/30 cursor-pointer"
                           >
                             MAX (💰 {myGuild.treasury.coins.toLocaleString()})
                           </button>
@@ -2011,7 +2019,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                               max={myGuild.treasury.coins}
                               value={challengeWagerCoins}
                               onChange={(e) => setChallengeWagerCoins(e.target.value)}
-                              className="w-full rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2 text-sm text-white font-mono focus:border-amber-400 outline-none"
+                              className="w-full rounded-xl bg-[var(--cf-surface-deep)] border border-[var(--cf-border)] px-3.5 py-2 text-sm text-white tabular-nums focus:border-amber-400 outline-none"
                               placeholder="Coins to wager..."
                             />
                           </div>
@@ -2048,7 +2056,7 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                       {/* Pot Preview Box */}
                       <div className="rounded-xl bg-gradient-to-r from-amber-500/10 via-yellow-500/15 to-amber-500/10 border border-amber-400/40 p-3.5 flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs text-slate-200">
-                          Projected Matched War Pot: <strong className="text-amber-300 font-mono text-sm">💰 {(Math.max(0, parseInt(challengeWagerCoins, 10) || 0) * 2).toLocaleString()} Coins</strong>
+                          Projected Matched War Pot: <strong className="text-amber-300 tabular-nums text-sm">💰 {(Math.max(0, parseInt(challengeWagerCoins, 10) || 0) * 2).toLocaleString()} Coins</strong>
                         </div>
                         <div className="text-[11px] text-amber-200">
                           Winner takes all into their Guild Treasury upon victory!
@@ -2138,22 +2146,23 @@ export const GuildsHub: React.FC<GuildsHubProps> = ({
                         >
                           <div className="flex items-center gap-2">
                             <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                              className={`text-xs font-bold ${
                                 won
-                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  ? 'text-emerald-300'
                                   : w.winnerGuildId === null
-                                    ? 'bg-amber-500/20 text-amber-200'
-                                    : 'bg-rose-500/20 text-rose-300'
+                                    ? 'text-amber-300'
+                                    : 'text-rose-300'
                               }`}
                             >
                               {won ? 'Victory' : w.winnerGuildId === null ? 'Draw' : 'Defeat'}
                             </span>
+                            <span aria-hidden="true" className="text-slate-600">·</span>
                             <span className="font-bold text-white">
                               vs [{theirs.guildTag}] {theirs.guildName}
                             </span>
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-mono tabular-nums text-amber-300">
+                            <span className="tabular-nums text-amber-300">
                               {ours.stars}★ ({ours.points}) vs {theirs.stars}★ ({theirs.points})
                             </span>
                             {!claimed && w.status === 'completed' && (

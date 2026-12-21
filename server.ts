@@ -65,6 +65,22 @@ import {
   type GuildWarStakeTier,
 } from './src/shared/guilds.ts';
 import { renderLegalDocumentHtml } from './src/shared/legal.ts';
+import {
+  DISCORD_ANNOUNCEMENT_KEYS,
+  DISCORD_CHANNEL_BY_KEY,
+  DISCORD_OFFICIAL_CHANNELS,
+  DISCORD_PANEL_KEYS,
+  DISCORD_PANEL_TEMPLATES,
+  createDefaultDiscordOfficialConfig,
+  isValidDiscordSnowflake,
+  normalizeDiscordChannelName,
+  type DiscordAnnouncementChannelKey,
+  type DiscordBotLogEntry,
+  type DiscordChannelKey,
+  type DiscordOfficialConfig,
+  type DiscordOfficialStatusResponse,
+  type DiscordPanelKey,
+} from './src/shared/discordOfficial.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
@@ -299,6 +315,373 @@ function saveGuildStateToDisk(): void {
 }
 
 loadGuildStateFromDisk();
+
+// === OFFICIAL CROWNFALL SUPPORT DISCORD BOT CONTROLLER ===
+const DISCORD_OFFICIAL_DB_PATH = path.resolve(process.cwd(), '.crownfall-discord-official.json');
+const DISCORD_API_BASE = 'https://discord.com/api/v10';
+let discordOfficialConfig: DiscordOfficialConfig = createDefaultDiscordOfficialConfig();
+
+function loadDiscordOfficialConfig(): void {
+  try {
+    if (!fs.existsSync(DISCORD_OFFICIAL_DB_PATH)) return;
+    const raw = JSON.parse(fs.readFileSync(DISCORD_OFFICIAL_DB_PATH, 'utf8')) as Partial<DiscordOfficialConfig>;
+    const defaults = createDefaultDiscordOfficialConfig();
+    const safeChannels: Partial<Record<DiscordChannelKey, string>> = {};
+    if (raw.channels && typeof raw.channels === 'object') {
+      for (const meta of DISCORD_OFFICIAL_CHANNELS) {
+        const val = (raw.channels as Record<string, unknown>)[meta.key];
+        if (typeof val === 'string' && isValidDiscordSnowflake(val)) {
+          safeChannels[meta.key] = val.trim();
+        }
+      }
+    }
+    const safePanels: Partial<Record<DiscordPanelKey, string>> = {};
+    if (raw.panelMessageIds && typeof raw.panelMessageIds === 'object') {
+      for (const key of DISCORD_PANEL_KEYS) {
+        const val = (raw.panelMessageIds as Record<string, unknown>)[key];
+        if (typeof val === 'string' && isValidDiscordSnowflake(val)) {
+          safePanels[key] = val.trim();
+        }
+      }
+    }
+    discordOfficialConfig = {
+      autoUpdateStatus: raw.autoUpdateStatus !== false,
+      autoPostPremium: raw.autoPostPremium !== false,
+      mirrorBroadcasts: Boolean(raw.mirrorBroadcasts),
+      channels: safeChannels,
+      statusMessageId:
+        typeof raw.statusMessageId === 'string' && isValidDiscordSnowflake(raw.statusMessageId)
+          ? raw.statusMessageId.trim()
+          : null,
+      panelMessageIds: safePanels,
+      lastStatusUpdateMs:
+        typeof raw.lastStatusUpdateMs === 'number' && raw.lastStatusUpdateMs > 0
+          ? raw.lastStatusUpdateMs
+          : null,
+      lastAutoDetectMs:
+        typeof raw.lastAutoDetectMs === 'number' && raw.lastAutoDetectMs > 0
+          ? raw.lastAutoDetectMs
+          : null,
+      recentLogs: Array.isArray(raw.recentLogs) ? raw.recentLogs.slice(0, 30) : defaults.recentLogs,
+    };
+  } catch {
+    discordOfficialConfig = createDefaultDiscordOfficialConfig();
+  }
+}
+
+function saveDiscordOfficialConfig(): void {
+  try {
+    fs.writeFileSync(DISCORD_OFFICIAL_DB_PATH, JSON.stringify(discordOfficialConfig), 'utf8');
+  } catch {
+    // Ignore read-only filesystem errors
+  }
+}
+
+loadDiscordOfficialConfig();
+
+function appendDiscordBotLog(
+  action: string,
+  ok: boolean,
+  summary: string,
+  channelKey?: DiscordChannelKey
+): void {
+  const entry: DiscordBotLogEntry = {
+    id: crypto.randomUUID(),
+    atMs: Date.now(),
+    action: action.slice(0, 60),
+    ...(channelKey ? { channelKey } : {}),
+    ok,
+    summary: summary.slice(0, 220),
+  };
+  discordOfficialConfig.recentLogs = [entry, ...discordOfficialConfig.recentLogs].slice(0, 30);
+  saveDiscordOfficialConfig();
+}
+
+function getOfficialDiscordCreds(): { token: string; guildId: string; ready: boolean } {
+  const token = stripWrappingQuotes(process.env.DISCORD_BOT_TOKEN ?? '');
+  const guildId = stripWrappingQuotes(process.env.OFFICIAL_DISCORD_GUILD_ID ?? '');
+  return {
+    token,
+    guildId,
+    ready: Boolean(token && isValidDiscordSnowflake(guildId)),
+  };
+}
+
+function maskGuildId(guildId: string): string {
+  if (!guildId) return '';
+  if (guildId.length <= 8) return '••••';
+  return `${guildId.slice(0, 4)}••••${guildId.slice(-4)}`;
+}
+
+async function discordApiRequest<T>(
+  endpoint: string,
+  options: { method?: string; body?: unknown } = {}
+): Promise<{ ok: boolean; status: number; data?: T; error?: string }> {
+  const { token, ready } = getOfficialDiscordCreds();
+  if (!ready) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'DISCORD_BOT_TOKEN or OFFICIAL_DISCORD_GUILD_ID is not configured on the server.',
+    };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${DISCORD_API_BASE}${endpoint}`, {
+      method: options.method ?? 'GET',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bot ${token}`,
+        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+    const text = await res.text();
+    let parsed: unknown = undefined;
+    try {
+      parsed = text ? JSON.parse(text) : undefined;
+    } catch {
+      parsed = undefined;
+    }
+    if (!res.ok) {
+      const msg =
+        parsed && typeof parsed === 'object' && typeof (parsed as { message?: unknown }).message === 'string'
+          ? (parsed as { message: string }).message
+          : `Discord API returned HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: msg };
+    }
+    return { ok: true, status: res.status, data: parsed as T };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      error: err instanceof Error ? err.message : 'Unable to reach Discord API.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function verifyChannelBelongsToOfficialGuild(
+  channelId: string
+): Promise<{ ok: boolean; name?: string; error?: string }> {
+  const cleanId = channelId.trim();
+  if (!isValidDiscordSnowflake(cleanId)) {
+    return { ok: false, error: 'Channel ID must be a 17–20 digit numeric Discord ID.' };
+  }
+  const { guildId, ready } = getOfficialDiscordCreds();
+  if (!ready) {
+    return { ok: false, error: 'Server bot credentials are not configured yet.' };
+  }
+  const check = await discordApiRequest<{ id: string; guild_id?: string; name?: string }>(
+    `/channels/${cleanId}`
+  );
+  if (!check.ok || !check.data) {
+    return { ok: false, error: check.error || 'Could not inspect that Discord channel.' };
+  }
+  if (check.data.guild_id !== guildId) {
+    return {
+      ok: false,
+      error:
+        'Blocked: that channel does not belong to your configured OFFICIAL_DISCORD_GUILD_ID server.',
+    };
+  }
+  return { ok: true, name: check.data.name };
+}
+
+function getLiveDiscordStats() {
+  let activeWars = 0;
+  for (const w of serverGuildWars.values()) {
+    if (w.status === 'active') activeWars += 1;
+  }
+  return {
+    maintenanceMode: serverGameConfig.maintenanceMode,
+    activePlayers: sessions.size,
+    activeRooms: rooms.size,
+    activeGuildWars: activeWars,
+  };
+}
+
+function buildOfficialStatusResponse(): DiscordOfficialStatusResponse {
+  const { token, guildId, ready } = getOfficialDiscordCreds();
+  return {
+    botTokenConfigured: Boolean(token),
+    officialGuildIdConfigured: isValidDiscordSnowflake(guildId),
+    officialGuildIdMasked: maskGuildId(guildId),
+    ready,
+    config: discordOfficialConfig,
+    liveStats: getLiveDiscordStats(),
+  };
+}
+
+async function upsertOfficialDiscordMessage(
+  channelId: string,
+  existingMessageId: string | null,
+  embed: Record<string, unknown>
+): Promise<{ ok: boolean; messageId?: string; edited?: boolean; error?: string }> {
+  const verified = await verifyChannelBelongsToOfficialGuild(channelId);
+  if (!verified.ok) return { ok: false, error: verified.error };
+
+  if (existingMessageId && isValidDiscordSnowflake(existingMessageId)) {
+    const edited = await discordApiRequest<{ id: string }>(
+      `/channels/${channelId}/messages/${existingMessageId}`,
+      { method: 'PATCH', body: { embeds: [embed] } }
+    );
+    if (edited.ok && edited.data?.id) {
+      return { ok: true, messageId: edited.data.id, edited: true };
+    }
+    // If deleted (404), fall through to posting a fresh message
+    if (edited.status !== 404) {
+      return { ok: false, error: edited.error };
+    }
+  }
+
+  const created = await discordApiRequest<{ id: string }>(`/channels/${channelId}/messages`, {
+    method: 'POST',
+    body: { embeds: [embed] },
+  });
+  if (!created.ok || !created.data?.id) {
+    return { ok: false, error: created.error };
+  }
+  return { ok: true, messageId: created.data.id, edited: false };
+}
+
+function buildLiveGameStatusEmbed(): Record<string, unknown> {
+  const stats = getLiveDiscordStats();
+  const statusLabel = stats.maintenanceMode ? 'Maintenance Mode' : 'Online & Operational';
+  const description = stats.maintenanceMode
+    ? serverGameConfig.maintenanceMessage || 'Crownfall is undergoing scheduled maintenance.'
+    : 'All Crownfall game systems, PvP lobbies, and Guild Wars are running normally.';
+  return {
+    title: `Crownfall Live Status — ${statusLabel}`,
+    description: description.slice(0, 400),
+    color: stats.maintenanceMode ? 0xf43f5e : 0x10b981,
+    fields: [
+      { name: 'Active Players', value: String(stats.activePlayers), inline: true },
+      { name: 'Live PvP Rooms', value: String(stats.activeRooms), inline: true },
+      { name: 'Active Guild Wars', value: String(stats.activeGuildWars), inline: true },
+    ],
+    footer: { text: 'Crownfall Official Server · Auto-updated status' },
+    timestamp: new Date().toISOString(),
+  };
+}
+
+async function refreshOfficialLiveStatus(
+  manual = false
+): Promise<{ ok: boolean; edited?: boolean; error?: string }> {
+  const { ready } = getOfficialDiscordCreds();
+  if (!ready) {
+    return { ok: false, error: 'Bot credentials are not configured.' };
+  }
+  const channelId = discordOfficialConfig.channels.gameStatus;
+  if (!channelId) {
+    return { ok: false, error: 'Map the #game-status channel ID first.' };
+  }
+  const res = await upsertOfficialDiscordMessage(
+    channelId,
+    discordOfficialConfig.statusMessageId,
+    buildLiveGameStatusEmbed()
+  );
+  if (!res.ok || !res.messageId) {
+    appendDiscordBotLog(
+      manual ? 'Status Refresh' : 'Auto Status',
+      false,
+      res.error || 'Status update failed.',
+      'gameStatus'
+    );
+    return { ok: false, error: res.error };
+  }
+  discordOfficialConfig.statusMessageId = res.messageId;
+  discordOfficialConfig.lastStatusUpdateMs = Date.now();
+  saveDiscordOfficialConfig();
+  if (manual) {
+    appendDiscordBotLog(
+      'Status Refresh',
+      true,
+      res.edited ? 'Updated live status message in place.' : 'Posted new live status message.',
+      'gameStatus'
+    );
+  }
+  return { ok: true, edited: res.edited };
+}
+
+async function postPremiumMemberShoutout(
+  displayName: string,
+  playerUid: string,
+  isTest = false
+): Promise<{ ok: boolean; error?: string }> {
+  const channelId = discordOfficialConfig.channels.premiumMembers;
+  if (!channelId) {
+    return { ok: false, error: 'Map the #premium-members channel ID first.' };
+  }
+  const verified = await verifyChannelBelongsToOfficialGuild(channelId);
+  if (!verified.ok) return { ok: false, error: verified.error };
+
+  const safeName = displayName.trim().slice(0, 60) || 'Duelist';
+  const safeUid = playerUid.trim().slice(0, 32) || 'Official Member';
+  const embed = {
+    title: isTest ? 'Preview: New Crownfall Premium Member' : 'New Crownfall Premium Member',
+    description: `Welcome **${safeName}** to **Crownfall Premium**. Thank you for supporting Crownfall.`,
+    color: 0xe879f9,
+    fields: [
+      { name: 'Player Name', value: safeName, inline: true },
+      { name: 'Crownfall UID', value: safeUid, inline: true },
+    ],
+    footer: { text: isTest ? 'Test preview · Crownfall Support' : 'Crownfall Official Server' },
+    timestamp: new Date().toISOString(),
+  };
+
+  const sent = await discordApiRequest<{ id: string }>(`/channels/${channelId}/messages`, {
+    method: 'POST',
+    body: { embeds: [embed] },
+  });
+  appendDiscordBotLog(
+    isTest ? 'Test Premium Post' : 'Premium Shoutout',
+    sent.ok,
+    sent.ok
+      ? `Announced ${safeName} (${safeUid}) in #premium-members.`
+      : sent.error || 'Could not post Premium shoutout.',
+    'premiumMembers'
+  );
+  return { ok: sent.ok, error: sent.error };
+}
+
+async function mirrorBroadcastAnnouncementToDiscord(text: string, level: string): Promise<void> {
+  if (!discordOfficialConfig.mirrorBroadcasts) return;
+  const { ready } = getOfficialDiscordCreds();
+  const channelId = discordOfficialConfig.channels.announces;
+  if (!ready || !channelId || !text.trim()) return;
+  const verified = await verifyChannelBelongsToOfficialGuild(channelId);
+  if (!verified.ok) return;
+  const color = level === 'warning' ? 0xf43f5e : level === 'event' ? 0xfbbf24 : 0x38bdf8;
+  const title =
+    level === 'warning'
+      ? 'Important Server Notice'
+      : level === 'event'
+        ? 'Crownfall Event Announcement'
+        : 'Crownfall Announcement';
+  const sent = await discordApiRequest<{ id: string }>(`/channels/${channelId}/messages`, {
+    method: 'POST',
+    body: {
+      embeds: [
+        {
+          title,
+          description: text.trim().slice(0, 1500),
+          color,
+          footer: { text: 'Mirrored from Crownfall Admin Console' },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+  appendDiscordBotLog(
+    'Broadcast Mirror',
+    sent.ok,
+    sent.ok ? 'Mirrored announcement to #announces.' : sent.error || 'Mirror failed.',
+    'announces'
+  );
+}
 
 async function mirrorGuildApplicationToFirestoreRest(appRec: GuildApplicationRecord): Promise<boolean> {
   if (!FIREBASE_CFG.projectId || !FIREBASE_CFG.apiKey) return false;
@@ -2063,6 +2446,9 @@ async function startServer() {
     const body = req.body ?? {};
     let grantDeliveredCount = 0;
 
+    const prevMaint = serverGameConfig.maintenanceMode;
+    const prevAnnouncement = serverGameConfig.announcementText;
+
     if (body.gameConfig && typeof body.gameConfig === 'object') {
       const cfg = body.gameConfig as Partial<LiveGameConfig>;
       serverGameConfig = {
@@ -2083,6 +2469,19 @@ async function startServer() {
           Math.min(10, Math.round(Number(cfg.pityThresholdOverride) || 4))
         ),
       };
+      if (serverGameConfig.maintenanceMode !== prevMaint && discordOfficialConfig.autoUpdateStatus) {
+        void refreshOfficialLiveStatus(false);
+      }
+      if (
+        serverGameConfig.announcementText &&
+        serverGameConfig.announcementText !== prevAnnouncement &&
+        discordOfficialConfig.mirrorBroadcasts
+      ) {
+        void mirrorBroadcastAnnouncementToDiscord(
+          serverGameConfig.announcementText,
+          serverGameConfig.announcementLevel
+        );
+      }
     }
 
     if (body.cardOverrides && typeof body.cardOverrides === 'object') {
@@ -2146,12 +2545,309 @@ async function startServer() {
         serverGrants.set(sanitized.grantId, sanitized);
         if (sanitized.active) {
           grantDeliveredCount = pushGrantToMatchingSessions(sanitized);
+          if (
+            sanitized.grantPremium &&
+            sanitized.targetKey !== 'all' &&
+            discordOfficialConfig.autoPostPremium &&
+            getOfficialDiscordCreds().ready
+          ) {
+            void postPremiumMemberShoutout(sanitized.targetName, sanitized.targetKey, false);
+          }
         }
       }
     }
 
     broadcastGlobalModeration();
     res.json({ ok: true, grantDeliveredCount });
+  });
+
+  // === OFFICIAL CROWNFALL SUPPORT DISCORD ADMIN ROUTES ===
+  app.get('/api/admin/discord-official', requireAdminAuth, (_req, res) => {
+    res.json(buildOfficialStatusResponse());
+  });
+
+  app.post('/api/admin/discord-official/verify', requireAdminAuth, async (_req, res) => {
+    const { guildId, ready } = getOfficialDiscordCreds();
+    if (!ready) {
+      res.status(400).json({
+        error: 'Set DISCORD_BOT_TOKEN and OFFICIAL_DISCORD_GUILD_ID in Settings → Secrets first.',
+      });
+      return;
+    }
+    const guildRes = await discordApiRequest<{
+      id: string;
+      name: string;
+      approximate_member_count?: number;
+    }>(`/guilds/${guildId}?with_counts=true`);
+    if (!guildRes.ok || !guildRes.data) {
+      appendDiscordBotLog('Verify Connection', false, guildRes.error || 'Verification failed.');
+      res.status(guildRes.status || 502).json({ error: guildRes.error || 'Could not reach server.' });
+      return;
+    }
+    appendDiscordBotLog(
+      'Verify Connection',
+      true,
+      `Verified official server: ${guildRes.data.name}.`
+    );
+    res.json({
+      ok: true,
+      guild: {
+        name: guildRes.data.name,
+        memberCount: guildRes.data.approximate_member_count ?? null,
+      },
+      state: buildOfficialStatusResponse(),
+    });
+  });
+
+  app.post('/api/admin/discord-official/auto-detect', requireAdminAuth, async (_req, res) => {
+    const { guildId, ready } = getOfficialDiscordCreds();
+    if (!ready) {
+      res.status(400).json({
+        error: 'Set DISCORD_BOT_TOKEN and OFFICIAL_DISCORD_GUILD_ID in Settings → Secrets first.',
+      });
+      return;
+    }
+    const chRes = await discordApiRequest<
+      Array<{ id: string; name: string; type: number; guild_id?: string }>
+    >(`/guilds/${guildId}/channels`);
+    if (!chRes.ok || !Array.isArray(chRes.data)) {
+      appendDiscordBotLog('Auto-Detect Channels', false, chRes.error || 'Channel lookup failed.');
+      res.status(chRes.status || 502).json({ error: chRes.error || 'Could not fetch channels.' });
+      return;
+    }
+    const textChannels = chRes.data.filter(
+      (c) => (c.type === 0 || c.type === 5) && isValidDiscordSnowflake(c.id)
+    );
+    const matched: Partial<Record<DiscordChannelKey, string>> = {};
+    for (const meta of DISCORD_OFFICIAL_CHANNELS) {
+      const found = textChannels.find((ch) => {
+        const norm = normalizeDiscordChannelName(ch.name);
+        return meta.slugHints.some((hint) => norm === hint || norm.endsWith(`-${hint}`) || norm.endsWith(hint));
+      });
+      if (found) {
+        matched[meta.key] = found.id;
+      }
+    }
+    discordOfficialConfig.channels = {
+      ...discordOfficialConfig.channels,
+      ...matched,
+    };
+    discordOfficialConfig.lastAutoDetectMs = Date.now();
+    const matchedCount = Object.keys(matched).length;
+    appendDiscordBotLog(
+      'Auto-Detect Channels',
+      true,
+      `Matched ${matchedCount} of ${DISCORD_OFFICIAL_CHANNELS.length} channels automatically.`
+    );
+    res.json({ ok: true, matchedCount, matched, state: buildOfficialStatusResponse() });
+  });
+
+  app.post('/api/admin/discord-official/config', requireAdminAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      autoUpdateStatus?: boolean;
+      autoPostPremium?: boolean;
+      mirrorBroadcasts?: boolean;
+      channels?: Record<string, unknown>;
+    };
+    const nextChannels: Partial<Record<DiscordChannelKey, string>> = {};
+    const { ready } = getOfficialDiscordCreds();
+    const rawChannels = body.channels && typeof body.channels === 'object' ? body.channels : {};
+
+    for (const meta of DISCORD_OFFICIAL_CHANNELS) {
+      const rawVal = rawChannels[meta.key];
+      const cleaned = typeof rawVal === 'string' ? rawVal.trim() : '';
+      if (!cleaned) continue;
+      if (!isValidDiscordSnowflake(cleaned)) {
+        res.status(400).json({
+          error: `Invalid channel ID for #${meta.discordName}. Use a 17–20 digit numeric ID.`,
+        });
+        return;
+      }
+      if (ready && cleaned !== discordOfficialConfig.channels[meta.key]) {
+        const verified = await verifyChannelBelongsToOfficialGuild(cleaned);
+        if (!verified.ok) {
+          res.status(403).json({
+            error: `#${meta.discordName}: ${verified.error}`,
+          });
+          return;
+        }
+      }
+      nextChannels[meta.key] = cleaned;
+    }
+
+    // Reset stored status/panel message IDs if their channel changed
+    if (nextChannels.gameStatus !== discordOfficialConfig.channels.gameStatus) {
+      discordOfficialConfig.statusMessageId = null;
+    }
+    for (const panelKey of DISCORD_PANEL_KEYS) {
+      if (nextChannels[panelKey] !== discordOfficialConfig.channels[panelKey]) {
+        delete discordOfficialConfig.panelMessageIds[panelKey];
+      }
+    }
+
+    discordOfficialConfig.channels = nextChannels;
+    if (typeof body.autoUpdateStatus === 'boolean') {
+      discordOfficialConfig.autoUpdateStatus = body.autoUpdateStatus;
+    }
+    if (typeof body.autoPostPremium === 'boolean') {
+      discordOfficialConfig.autoPostPremium = body.autoPostPremium;
+    }
+    if (typeof body.mirrorBroadcasts === 'boolean') {
+      discordOfficialConfig.mirrorBroadcasts = body.mirrorBroadcasts;
+    }
+    appendDiscordBotLog(
+      'Save Settings',
+      true,
+      `Saved ${Object.keys(nextChannels).length} official channel mappings.`
+    );
+    res.json({ ok: true, state: buildOfficialStatusResponse() });
+  });
+
+  app.post('/api/admin/discord-official/status/refresh', requireAdminAuth, async (_req, res) => {
+    const result = await refreshOfficialLiveStatus(true);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error, state: buildOfficialStatusResponse() });
+      return;
+    }
+    res.json({ ok: true, edited: result.edited, state: buildOfficialStatusResponse() });
+  });
+
+  app.post('/api/admin/discord-official/announcement', requireAdminAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      channelKey?: string;
+      title?: string;
+      message?: string;
+      version?: string;
+    };
+    const key = body.channelKey as DiscordAnnouncementChannelKey;
+    if (!DISCORD_ANNOUNCEMENT_KEYS.includes(key)) {
+      res.status(400).json({ error: 'Invalid announcement target channel.' });
+      return;
+    }
+    const channelId = discordOfficialConfig.channels[key];
+    if (!channelId) {
+      res.status(400).json({
+        error: `Map the #${DISCORD_CHANNEL_BY_KEY[key].discordName} channel ID first.`,
+      });
+      return;
+    }
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '';
+    const message = typeof body.message === 'string' ? body.message.trim().slice(0, 3500) : '';
+    const version = typeof body.version === 'string' ? body.version.trim().slice(0, 40) : '';
+    if (!title || !message) {
+      res.status(400).json({ error: 'Title and message are required.' });
+      return;
+    }
+    const verified = await verifyChannelBelongsToOfficialGuild(channelId);
+    if (!verified.ok) {
+      res.status(403).json({ error: verified.error });
+      return;
+    }
+    const color =
+      key === 'changelog'
+        ? 0x10b981
+        : key === 'premiumAnnouncements'
+          ? 0xe879f9
+          : key === 'latestUpdates'
+            ? 0x38bdf8
+            : 0xf59e0b;
+    const embed: Record<string, unknown> = {
+      title: version ? `${title} · ${version}` : title,
+      description: message,
+      color,
+      footer: { text: `Crownfall Support · #${DISCORD_CHANNEL_BY_KEY[key].discordName}` },
+      timestamp: new Date().toISOString(),
+    };
+    const sent = await discordApiRequest<{ id: string }>(`/channels/${channelId}/messages`, {
+      method: 'POST',
+      body: { embeds: [embed] },
+    });
+    appendDiscordBotLog(
+      'Post Announcement',
+      sent.ok,
+      sent.ok
+        ? `Posted "${title}" to #${DISCORD_CHANNEL_BY_KEY[key].discordName}.`
+        : sent.error || 'Post failed.',
+      key
+    );
+    if (!sent.ok) {
+      res.status(502).json({ error: sent.error, state: buildOfficialStatusResponse() });
+      return;
+    }
+    res.json({ ok: true, state: buildOfficialStatusResponse() });
+  });
+
+  app.post('/api/admin/discord-official/panel', requireAdminAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      panelKey?: string;
+      title?: string;
+      description?: string;
+    };
+    const panelKey = body.panelKey as DiscordPanelKey;
+    if (!DISCORD_PANEL_KEYS.includes(panelKey)) {
+      res.status(400).json({ error: 'Invalid panel key.' });
+      return;
+    }
+    const channelId = discordOfficialConfig.channels[panelKey];
+    if (!channelId) {
+      res.status(400).json({
+        error: `Map the #${DISCORD_CHANNEL_BY_KEY[panelKey].discordName} channel ID first.`,
+      });
+      return;
+    }
+    const tpl = DISCORD_PANEL_TEMPLATES[panelKey];
+    const embed = {
+      title:
+        typeof body.title === 'string' && body.title.trim()
+          ? body.title.trim().slice(0, 200)
+          : tpl.title,
+      description:
+        typeof body.description === 'string' && body.description.trim()
+          ? body.description.trim().slice(0, 3500)
+          : tpl.description,
+      color: tpl.color,
+      ...(tpl.fields ? { fields: tpl.fields } : {}),
+      footer: { text: 'Crownfall Official Server' },
+      timestamp: new Date().toISOString(),
+    };
+    const result = await upsertOfficialDiscordMessage(
+      channelId,
+      discordOfficialConfig.panelMessageIds[panelKey] ?? null,
+      embed
+    );
+    if (!result.ok || !result.messageId) {
+      appendDiscordBotLog(
+        'Sync Panel',
+        false,
+        result.error || `Failed to sync #${DISCORD_CHANNEL_BY_KEY[panelKey].discordName}.`,
+        panelKey
+      );
+      res.status(502).json({ error: result.error, state: buildOfficialStatusResponse() });
+      return;
+    }
+    discordOfficialConfig.panelMessageIds[panelKey] = result.messageId;
+    appendDiscordBotLog(
+      'Sync Panel',
+      true,
+      result.edited
+        ? `Edited #${DISCORD_CHANNEL_BY_KEY[panelKey].discordName} panel in place.`
+        : `Published #${DISCORD_CHANNEL_BY_KEY[panelKey].discordName} panel.`,
+      panelKey
+    );
+    res.json({ ok: true, edited: result.edited, state: buildOfficialStatusResponse() });
+  });
+
+  app.post('/api/admin/discord-official/test-premium', requireAdminAuth, async (req, res) => {
+    const sampleName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 40)
+        : 'Sample Duelist';
+    const result = await postPremiumMemberShoutout(sampleName, 'CF-TEST-0001', true);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error, state: buildOfficialStatusResponse() });
+      return;
+    }
+    res.json({ ok: true, state: buildOfficialStatusResponse() });
   });
 
   const SECRET_REDEEM_CODES = [
@@ -3828,6 +4524,15 @@ async function startServer() {
     pushGrantToMatchingSessions(wish);
   };
   setInterval(checkAndBroadcastSeasonalWish, 5 * 60 * 1000).unref?.();
+  setInterval(() => {
+    if (
+      discordOfficialConfig.autoUpdateStatus &&
+      discordOfficialConfig.channels.gameStatus &&
+      getOfficialDiscordCreds().ready
+    ) {
+      void refreshOfficialLiveStatus(false);
+    }
+  }, 3 * 60 * 1000).unref?.();
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Crownfall server listening on http://0.0.0.0:${PORT}`);

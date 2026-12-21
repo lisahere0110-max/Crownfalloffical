@@ -310,7 +310,7 @@ export function renderLegalDocumentHtml(
   <meta property="og:type" content="website" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       color-scheme: dark;
@@ -328,9 +328,10 @@ export function renderLegalDocumentHtml(
       margin: 0;
       background: var(--bg);
       color: var(--text);
-      font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-      font-size: 15.5px;
+      font-family: "Source Sans 3", system-ui, -apple-system, sans-serif;
+      font-size: 16px;
       line-height: 1.72;
+      letter-spacing: 0.005em;
       -webkit-font-smoothing: antialiased;
     }
     a { color: var(--accent); text-underline-offset: 3px; }
@@ -350,10 +351,10 @@ export function renderLegalDocumentHtml(
       flex-wrap: wrap;
     }
     .brand {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 1.15rem;
+      font-family: "Fraunces", Georgia, serif;
+      font-size: 1.2rem;
       font-weight: 700;
-      letter-spacing: 0.04em;
+      letter-spacing: -0.01em;
       color: var(--heading);
       text-decoration: none;
       white-space: nowrap;
@@ -405,10 +406,11 @@ export function renderLegalDocumentHtml(
       margin-bottom: 10px;
     }
     h1 {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: clamp(2rem, 4vw, 2.75rem);
+      font-family: "Fraunces", Georgia, serif;
+      font-size: clamp(2rem, 4vw, 2.85rem);
       font-weight: 700;
-      line-height: 1.15;
+      letter-spacing: -0.02em;
+      line-height: 1.12;
       color: var(--heading);
       margin: 0 0 12px;
       text-wrap: balance;
@@ -439,10 +441,11 @@ export function renderLegalDocumentHtml(
       margin: 0 0 12px;
     }
     h2 .num {
-      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-family: "Fraunces", Georgia, serif;
+      font-variant-numeric: tabular-nums;
       color: var(--accent);
-      font-size: 0.95rem;
-      margin-right: 6px;
+      font-size: 1.05rem;
+      margin-right: 8px;
     }
     p { margin: 0 0 12px; color: #cbd5e1; }
     ul { margin: 8px 0 14px; padding-left: 20px; color: #cbd5e1; }
@@ -469,8 +472,9 @@ export function renderLegalDocumentHtml(
       gap: 16px;
     }
     .contact-email {
-      font-family: "JetBrains Mono", ui-monospace, monospace;
-      font-size: 0.9rem;
+      font-family: "Source Sans 3", system-ui, -apple-system, sans-serif;
+      font-weight: 600;
+      font-size: 0.95rem;
       color: var(--accent);
     }
     aside {

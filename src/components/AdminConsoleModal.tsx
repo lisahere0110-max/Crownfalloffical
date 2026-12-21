@@ -32,6 +32,7 @@ import {
   Scale,
   Shield,
   Swords,
+  Radio,
 } from 'lucide-react';
 import { BOOSTER_PACKS, CARD_BY_ID, CARD_CATALOG } from '../shared/cards';
 import {
@@ -86,8 +87,9 @@ import {
   updateModerationTicketStatusInFirestore,
 } from '../lib/firebase';
 import { GuildCrest } from './GuildCrest';
+import { DiscordOfficialTab } from './DiscordOfficialTab';
 
-type AdminTab = 'rooms' | 'broadcasts' | 'balance' | 'grants' | 'inbox' | 'guilds';
+type AdminTab = 'rooms' | 'broadcasts' | 'balance' | 'grants' | 'inbox' | 'guilds' | 'discord';
 
 function isRunningInDiscordFrame(): boolean {
   if (typeof window === 'undefined') return false;
@@ -1405,7 +1407,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 value={discordIdInput}
                 onChange={(e) => setDiscordIdInput(e.target.value)}
                 placeholder="e.g. 123456789012345678"
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B1019] border border-white/15 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B1019] border border-white/15 tabular-nums text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
               />
             </div>
 
@@ -1531,7 +1533,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   <p className="font-semibold">
                     Signed in as {firebaseUser.email}, which is not yet authorized for Firebase Cloud Admin.
                   </p>
-                  <p className="text-[11px] text-amber-200/85 font-mono truncate">
+                  <p className="text-[11px] text-amber-200/85 tabular-nums truncate">
                     Your UID: {firebaseUser.uid} · Switch to {BOOTSTRAP_OWNER_EMAIL} or ask the owner to authorize this UID.
                   </p>
                 </div>
@@ -1596,6 +1598,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     label: openTicketCount > 0 ? `Inbox (${openTicketCount})` : 'Inbox',
                     icon: Inbox,
                   },
+                  {
+                    id: 'discord',
+                    label: 'Discord Server',
+                    icon: Radio,
+                  },
                 ] as const
               ).map((t) => {
                 const Icon = t.icon;
@@ -1630,7 +1637,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         <h3 className="text-sm font-bold text-white">
                           Live PvP Rooms ({rooms.length})
                         </h3>
-                        <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                        <p className="text-[11px] text-slate-400 tabular-nums">
                           Connected Arena Sockets: {activeConnections}
                         </p>
                       </div>
@@ -1661,7 +1668,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="text-xs">
-                                <span className="font-mono font-bold text-amber-300 text-sm">
+                                <span className="tabular-nums font-bold text-amber-300 text-sm">
                                   {r.code}
                                 </span>{' '}
                                 <span className="text-slate-400">
@@ -1685,16 +1692,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                 >
                                   <div className="min-w-0">
                                     <span className="font-semibold text-white">{p.name}</span>{' '}
-                                    <span className="font-mono tabular-nums text-[11px] text-emerald-300">
+                                    <span className="tabular-nums text-[11px] text-emerald-300">
                                       ({p.leaderHp} HP)
                                     </span>
                                     {p.playerUid && (
-                                      <span className="ml-2 font-mono text-[10px] text-amber-300">
+                                      <span className="ml-2 tabular-nums text-[10px] text-amber-300">
                                         {p.playerUid}
                                       </span>
                                     )}
                                     {p.discordUserId && (
-                                      <span className="ml-2 font-mono text-[10px] text-slate-400">
+                                      <span className="ml-2 tabular-nums text-[10px] text-slate-400">
                                         DC: {p.discordUserId}
                                       </span>
                                     )}
@@ -1805,7 +1812,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               <div className="min-w-0">
                                 <p className="font-bold text-white truncate">{b.displayName}</p>
                                 <p className="text-[11px] text-rose-300 truncate">{b.reason}</p>
-                                <p className="text-[10px] text-slate-400 font-mono tabular-nums">
+                                <p className="text-[10px] text-slate-400 tabular-nums">
                                   {b.expiresAt === 0
                                     ? 'Permanent'
                                     : `Until ${new Date(b.expiresAt).toLocaleString()}`}
@@ -1983,7 +1990,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       <label className="space-y-1.5">
                         <div className="flex justify-between text-slate-300">
                           <span>EX / Chase Drop Multiplier</span>
-                          <span className="font-mono tabular-nums font-bold text-amber-300">
+                          <span className="tabular-nums font-bold text-amber-300">
                             {draftDropMult.toFixed(1)}×
                           </span>
                         </div>
@@ -2001,7 +2008,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       <label className="space-y-1.5">
                         <div className="flex justify-between text-slate-300">
                           <span>Pity Guarantee Packs</span>
-                          <span className="font-mono tabular-nums font-bold text-sky-300">
+                          <span className="tabular-nums font-bold text-sky-300">
                             {draftPity} packs
                           </span>
                         </div>
@@ -2073,7 +2080,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                       },
                                     }))
                                   }
-                                  className="w-full min-h-[36px] px-2.5 rounded-lg bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                                  className="w-full min-h-[36px] px-2.5 rounded-lg bg-[#151D2E] border border-white/15 tabular-nums text-white"
                                 />
                               </label>
                               <label className="space-y-1">
@@ -2095,7 +2102,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                       },
                                     }))
                                   }
-                                  className="w-full min-h-[36px] px-2.5 rounded-lg bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                                  className="w-full min-h-[36px] px-2.5 rounded-lg bg-[#151D2E] border border-white/15 tabular-nums text-white"
                                 />
                               </label>
                             </div>
@@ -2205,7 +2212,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                         },
                                       }))
                                     }
-                                    className="w-full min-h-[34px] px-2 rounded-lg bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                                    className="w-full min-h-[34px] px-2 rounded-lg bg-[#151D2E] border border-white/15 tabular-nums text-white"
                                   />
                                 </label>
                                 <label className="space-y-0.5">
@@ -2224,7 +2231,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                         },
                                       }))
                                     }
-                                    className="w-full min-h-[34px] px-2 rounded-lg bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                                    className="w-full min-h-[34px] px-2 rounded-lg bg-[#151D2E] border border-white/15 tabular-nums text-white"
                                   />
                                 </label>
                               </div>
@@ -2289,7 +2296,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           value={grantTarget}
                           onChange={(e) => setGrantTarget(e.target.value)}
                           placeholder="Player UID (CF-XXXXXX), Discord ID, Name, or ALL..."
-                          className="w-full min-h-[42px] px-3 rounded-xl bg-[#151D2E] border border-white/15 font-mono text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                          className="w-full min-h-[42px] px-3 rounded-xl bg-[#151D2E] border border-white/15 tabular-nums text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                         />
                         {onlinePlayers.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
@@ -2305,7 +2312,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                   key={`${op.playerUid || op.name}-${op.discordUserId || 'web'}`}
                                   type="button"
                                   onClick={() => setGrantTarget(targetVal)}
-                                  className="min-h-[26px] px-2 rounded-lg bg-[#1A2438] border border-white/10 text-[10px] font-mono text-emerald-300 hover:border-emerald-400/50 cursor-pointer"
+                                  className="min-h-[26px] px-2 rounded-lg bg-[#1A2438] border border-white/10 text-[10px] tabular-nums text-emerald-300 hover:border-emerald-400/50 cursor-pointer"
                                   title={`Tap to gift ${targetVal}`}
                                 >
                                   ● {label}
@@ -2328,7 +2335,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             max={50000}
                             value={grantGold}
                             onChange={(e) => setGrantGold(e.target.value)}
-                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-white/15 tabular-nums text-white"
                           />
                         </label>
                         <label className="space-y-1 text-xs">
@@ -2342,7 +2349,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             max={50000}
                             value={grantShards}
                             onChange={(e) => setGrantShards(e.target.value)}
-                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-white/15 font-mono tabular-nums text-white"
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-white/15 tabular-nums text-white"
                           />
                         </label>
                       </div>
@@ -2359,7 +2366,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           max={50}
                           value={grantSpecialTokens}
                           onChange={(e) => setGrantSpecialTokens(e.target.value)}
-                          className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-fuchsia-400/35 font-mono tabular-nums text-white"
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-[#151D2E] border border-fuchsia-400/35 tabular-nums text-white"
                         />
                         <p className="text-[10px] text-slate-400">
                           Only admins can grant Special Tokens (0–50). Each token opens 1 Special Pack containing 1 Special Card.
@@ -2462,7 +2469,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                 max={10}
                                 value={grantCardQty}
                                 onChange={(e) => setGrantCardQty(e.target.value)}
-                                className="w-14 min-h-[32px] px-2 rounded-lg bg-[#0C111B] border border-white/15 font-mono tabular-nums text-xs text-white text-center"
+                                className="w-14 min-h-[32px] px-2 rounded-lg bg-[#0C111B] border border-white/15 tabular-nums text-xs text-white text-center"
                               />
                             </label>
                           </div>
@@ -2607,7 +2614,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
-                                  <span className="font-mono tabular-nums text-amber-300 font-bold">
+                                  <span className="tabular-nums text-amber-300 font-bold">
                                     {[
                                       g.grantPremium ? 'PREMIUM' : '',
                                       g.gold > 0 ? `+${g.gold}G` : '',
@@ -2653,7 +2660,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             value={newAdminUid}
                             onChange={(e) => setNewAdminUid(e.target.value)}
                             placeholder="Google UID (e.g. RDxNOu...)"
-                            className="sm:col-span-5 min-h-[38px] px-3 rounded-xl bg-[#151D2E] border border-white/15 font-mono text-xs text-white placeholder:text-slate-500"
+                            className="sm:col-span-5 min-h-[38px] px-3 rounded-xl bg-[#151D2E] border border-white/15 tabular-nums text-xs text-white placeholder:text-slate-500"
                           />
                           <input
                             type="email"
@@ -2679,7 +2686,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               >
                                 <div className="min-w-0">
                                   <p className="font-semibold text-white truncate">{adm.email}</p>
-                                  <p className="font-mono text-[10px] text-slate-400 truncate">
+                                  <p className="tabular-nums text-[10px] text-slate-400 truncate">
                                     {adm.uid}
                                   </p>
                                 </div>
@@ -2732,7 +2739,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-bold text-amber-300">{log.action}</span>
-                              <span className="font-mono tabular-nums text-[10px] text-slate-400">
+                              <span className="tabular-nums text-[10px] text-slate-400">
                                 {new Date(log.createdAtMs).toLocaleString()}
                               </span>
                             </div>
@@ -2852,21 +2859,27 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span
-                                  className={`px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 ${catMeta.cls}`}
+                                  className={`text-xs font-semibold inline-flex items-center gap-1.5 ${catMeta.cls.split(' ').filter((c) => c.startsWith('text-')).join(' ') || 'text-slate-200'}`}
                                 >
-                                  <CatIcon className="w-3 h-3" aria-hidden="true" />
+                                  <CatIcon className="w-3.5 h-3.5" aria-hidden="true" />
                                   {catMeta.label}
                                 </span>
-                                <span className={`px-2 py-1 rounded-lg border text-[10px] font-bold uppercase ${statusCls}`}>
+                                <span aria-hidden="true" className="text-slate-600">·</span>
+                                <span
+                                  className={`text-xs font-semibold capitalize ${statusCls.split(' ').filter((c) => c.startsWith('text-')).join(' ') || 'text-slate-200'}`}
+                                >
                                   {tkt.status.replace('_', ' ')}
                                 </span>
                                 {tkt.subType && (
-                                  <span className="text-[11px] font-semibold text-slate-300">
-                                    {tkt.subType}
-                                  </span>
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-600">·</span>
+                                    <span className="text-xs text-slate-300">
+                                      {tkt.subType}
+                                    </span>
+                                  </>
                                 )}
                               </div>
-                              <span className="font-mono tabular-nums text-[10px] text-slate-400">
+                              <span className="tabular-nums text-[10px] text-slate-400">
                                 {new Date(tkt.createdAtMs).toLocaleString()}
                               </span>
                             </div>
@@ -2898,7 +2911,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                   Reported: <strong className="text-rose-300">{tkt.targetPlayer}</strong>
                                 </span>
                               )}
-                              <span className="font-mono text-[10px] text-slate-500">
+                              <span className="tabular-nums text-[10px] text-slate-500">
                                 {tkt.ticketId}
                               </span>
                             </div>
@@ -3044,7 +3057,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
                   {/* Pending Guild Creation Applications */}
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                    <h4 className="text-sm font-bold text-amber-300">
                       Pending Creation Applications ({pendingGuildAppsCount})
                     </h4>
 
@@ -3066,7 +3079,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                   <GuildCrest crestId={appItem.crestId} size="sm" />
                                   <div className="min-w-0">
                                     <p className="text-sm font-bold text-white truncate">
-                                      <span className="font-mono text-amber-300 mr-1.5">
+                                      <span className="tabular-nums text-amber-300 mr-1.5">
                                         [{appItem.guildTag}]
                                       </span>
                                       {appItem.guildName}
@@ -3078,7 +3091,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                   </div>
                                 </div>
 
-                                <span className="font-mono tabular-nums text-[10px] text-slate-400">
+                                <span className="tabular-nums text-[10px] text-slate-400">
                                   {new Date(appItem.createdAtMs).toLocaleString()}
                                 </span>
                               </div>
@@ -3141,7 +3154,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   {/* Active Guilds Directory */}
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                     <div className="lg:col-span-7 space-y-2.5">
-                      <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                      <h4 className="text-sm font-bold text-white">
                         Active Guilds ({guildsList.length})
                       </h4>
                       {guildsList.length === 0 ? (
@@ -3159,10 +3172,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                 <GuildCrest crestId={g.crestId} size="sm" />
                                 <div className="min-w-0">
                                   <p className="text-xs font-bold text-white truncate">
-                                    <span className="font-mono text-amber-300 mr-1.5">[{g.tag}]</span>
+                                    <span className="tabular-nums text-amber-300 mr-1.5">[{g.tag}]</span>
                                     {g.name} · Lv.{g.level}
                                   </p>
-                                  <p className="text-[11px] text-slate-400 font-mono tabular-nums truncate">
+                                  <p className="text-[11px] text-slate-400 tabular-nums truncate">
                                     Leader: {g.leaderName} · {g.memberCount}/{g.maxMembers} Members · Vault:{' '}
                                     {g.treasuryCoins}G / {g.treasuryShards}S · {g.warsWon}W
                                   </p>
@@ -3184,7 +3197,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     </div>
 
                     <div className="lg:col-span-5 space-y-2.5">
-                      <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                      <h4 className="text-sm font-bold text-white">
                         Recent 24h Guild Wars ({guildWarsList.length})
                       </h4>
                       {guildWarsList.length === 0 ? (
@@ -3204,7 +3217,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                   [{w.challenger.guildTag}] vs [{w.opponent.guildTag}]
                                 </span>
                                 <span
-                                  className={`text-[10px] font-bold uppercase ${
+                                  className={`text-[11px] font-semibold ${
                                     w.status === 'active' ? 'text-amber-300' : 'text-emerald-300'
                                   }`}
                                 >
@@ -3213,7 +3226,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     : 'Ended'}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                              <p className="text-[11px] text-slate-400 tabular-nums">
                                 Score: {w.challenger.stars}★ ({w.challenger.points} pts) — {w.opponent.stars}★ (
                                 {w.opponent.points} pts)
                               </p>
@@ -3224,7 +3237,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
                       {guildApps.filter((a) => a.status !== 'pending').length > 0 && (
                         <div className="pt-2 space-y-1.5">
-                          <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                          <h4 className="text-sm font-bold text-slate-200">
                             Past Decisions
                           </h4>
                           <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -3240,7 +3253,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     [{a.guildTag}] {a.guildName} · {a.applicantName}
                                   </span>
                                   <span
-                                    className={`font-bold uppercase shrink-0 ${
+                                    className={`font-semibold capitalize shrink-0 ${
                                       a.status === 'approved' ? 'text-emerald-300' : 'text-rose-300'
                                     }`}
                                   >
@@ -3254,6 +3267,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     </div>
                   </div>
                 </div>
+              )}
+
+              {/* === TAB 7: OFFICIAL DISCORD SERVER === */}
+              {activeTab === 'discord' && (
+                <DiscordOfficialTab
+                  adminToken={adminToken}
+                  onStatusNotice={setStatusMsg}
+                />
               )}
             </div>
           </>

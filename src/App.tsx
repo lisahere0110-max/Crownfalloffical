@@ -76,7 +76,12 @@ import { GuildsHub } from './components/GuildsHub';
 import { DiscordGuideModal } from './components/DiscordGuideModal';
 import { AdminConsoleModal } from './components/AdminConsoleModal';
 import { WelcomeScreen } from './components/WelcomeScreen';
-import { TutorialOverlay, type TutorialTab } from './components/TutorialOverlay';
+import {
+  TUTORIAL_STEPS,
+  TutorialOverlay,
+  type GuideStepId,
+  type TutorialTab,
+} from './components/TutorialOverlay';
 import { MailboxModal } from './components/MailboxModal';
 import { SupportHubModal } from './components/SupportHubModal';
 import { ProfileModal } from './components/ProfileModal';
@@ -156,12 +161,14 @@ export default function App() {
     isChristmasEventActive()
   );
 
-  // Onboarding Tutorial State
+  // Onboarding Playable Guide State
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(
     () => save.hasCompletedWelcome && !save.hasCompletedTutorial
   );
   const [tutorialStep, setTutorialStep] = useState(0);
   const [tutorialReplay, setTutorialReplay] = useState(false);
+  const [completedGuideSteps, setCompletedGuideSteps] = useState<GuideStepId[]>([]);
+  const guideAdvanceTimerRef = useRef<number | null>(null);
 
   // Admin Console Auth & Modal (token stored strictly in React state/memory)
   const [adminOpen, setAdminOpen] = useState(false);
@@ -819,6 +826,7 @@ export default function App() {
         christmasEvent: nextEvent,
       };
     });
+    markGuideStepDone('open_pack');
   };
 
   const handleSpecialPackOpened = (card: GameCard, tokenCost: number, bonusShards: number) => {
@@ -845,6 +853,7 @@ export default function App() {
         christmasEvent: nextEvent,
       };
     });
+    markGuideStepDone('open_pack');
   };
 
   const handleMatchFinished = (
@@ -858,6 +867,7 @@ export default function App() {
     const myGuild = guildSnapshot.myGuild;
     const guildWinBonus = won && myGuild ? getGuildLevelDef(myGuild.level).bonusWinGold : 0;
 
+    markGuideStepDone('play_clash');
     setSave((prev) => ({
       ...prev,
       gold: prev.gold + rewardGold + guildWinBonus,
@@ -985,6 +995,7 @@ export default function App() {
         decks: updatedDecks,
       };
     });
+    markGuideStepDone('visit_binder');
   };
 
   const handleSelectDeckSlot = (idx: 0 | 1) => {
@@ -1007,6 +1018,7 @@ export default function App() {
         },
       };
     });
+    markGuideStepDone('visit_binder');
   };
 
   const handleSalvageExtras = (cardId: string, shardsGained: number) => {
@@ -1041,6 +1053,7 @@ export default function App() {
         },
       };
     });
+    markGuideStepDone('visit_binder');
   };
 
   const handleClaimQuest = (questId: string, gold: number, shards: number) => {
@@ -1108,13 +1121,55 @@ export default function App() {
     }));
   };
 
-  const handleWelcomeComplete = (chosenName: string) => {
+  const clearGuideTimer = () => {
+    if (guideAdvanceTimerRef.current !== null) {
+      window.clearTimeout(guideAdvanceTimerRef.current);
+      guideAdvanceTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearGuideTimer();
+  }, []);
+
+  const markGuideStepDone = useCallback(
+    (stepId: GuideStepId) => {
+      if (!tutorialOpen) return;
+      setCompletedGuideSteps((prev) => {
+        if (prev.includes(stepId)) return prev;
+        soundFx.playEnergyAttach();
+        return [...prev, stepId];
+      });
+      const currentDef = TUTORIAL_STEPS[tutorialStep];
+      if (currentDef && currentDef.id === stepId && tutorialStep < TUTORIAL_STEPS.length - 1) {
+        clearGuideTimer();
+        const nextIdx = tutorialStep + 1;
+        guideAdvanceTimerRef.current = window.setTimeout(() => {
+          setTutorialStep(nextIdx);
+          guideAdvanceTimerRef.current = null;
+        }, 750);
+      }
+    },
+    [tutorialOpen, tutorialStep]
+  );
+
+  const handleWelcomeComplete = (chosenName: string, starterCardId: string) => {
     setSave((prev) => ({
       ...prev,
       playerName: chosenName,
       hasCompletedWelcome: true,
       hasCompletedTutorial: false,
+      collection: {
+        ...prev.collection,
+        [starterCardId]: Math.max(1, prev.collection[starterCardId] ?? 0),
+      },
+      profile: {
+        ...prev.profile,
+        showcaseCardId: starterCardId,
+      },
     }));
+    clearGuideTimer();
+    setCompletedGuideSteps([]);
     setActiveTab('home');
     setTutorialStep(0);
     setTutorialReplay(false);
@@ -1122,6 +1177,8 @@ export default function App() {
   };
 
   const handleReplayTutorial = () => {
+    clearGuideTimer();
+    setCompletedGuideSteps([]);
     setActiveTab('home');
     setTutorialStep(0);
     setTutorialReplay(true);
@@ -1129,11 +1186,13 @@ export default function App() {
   };
 
   const handleTutorialStepChange = (nextIndex: number, targetTab: TutorialTab) => {
+    clearGuideTimer();
     setTutorialStep(nextIndex);
     setActiveTab(targetTab);
   };
 
   const handleTutorialSkip = () => {
+    clearGuideTimer();
     setTutorialOpen(false);
     setSave((prev) =>
       prev.hasCompletedTutorial ? prev : { ...prev, hasCompletedTutorial: true }
@@ -1141,6 +1200,7 @@ export default function App() {
   };
 
   const handleTutorialComplete = () => {
+    clearGuideTimer();
     const shouldAwardBonus = !tutorialReplay && !save.hasCompletedTutorial;
     setTutorialOpen(false);
     setActiveTab('home');
@@ -1156,7 +1216,7 @@ export default function App() {
               xp: prev.xp + 30,
             }
       );
-      setToastNotice('Tutorial Complete! Claimed +100 Gold, +25 Shards & +30 XP.');
+      setToastNotice('Starter Guide Complete! Claimed +100 Gold, +25 Shards & +30 XP.');
     }
   };
 
@@ -1215,6 +1275,10 @@ export default function App() {
 
   const isBanned = isBanCurrentlyActive(activeBan);
   const isMaintenanceBlocked = gameConfig.maintenanceMode && !adminToken;
+  const activeGuideTab: TutorialTab | null =
+    tutorialOpen && !isBanned && !isMaintenanceBlocked && !adminOpen && !supportOpen && !profileOpen
+      ? TUTORIAL_STEPS[Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, tutorialStep))].tab
+      : null;
 
   if (legalRoute) {
     return (
@@ -1286,7 +1350,7 @@ export default function App() {
             onPointerLeave={cancelTitleLongPress}
             onPointerCancel={cancelTitleLongPress}
             style={{ fontFamily: 'var(--font-display)' }}
-            className="text-lg font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0 cursor-pointer select-none"
+            className="text-lg font-bold tracking-tight text-slate-50 whitespace-nowrap shrink-0 cursor-pointer select-none"
           >
             Crownfall
           </button>
@@ -1302,20 +1366,25 @@ export default function App() {
                 { id: 'guilds', label: 'Guilds' },
                 { id: 'quests', label: 'Quests' },
               ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  activeTab === item.id
-                    ? 'text-amber-300 font-semibold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+            ).map((item) => {
+              const isGuideTarget = activeGuideTab === item.id && activeTab !== item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer px-2 py-1 rounded-lg ${
+                    activeTab === item.id
+                      ? 'text-amber-300 font-semibold'
+                      : isGuideTarget
+                        ? 'text-amber-200 ring-1 ring-amber-400/80 bg-amber-500/15 animate-pulse font-semibold'
+                        : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={() => {
@@ -1335,7 +1404,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveTab('packs')}
-              className="min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl bg-[var(--cf-surface)] border border-amber-400/35 text-amber-300 font-mono tabular-nums text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl bg-[var(--cf-surface)] border border-amber-400/35 text-amber-300 tabular-nums text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               title="Gold Treasury"
             >
               <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
@@ -1347,7 +1416,7 @@ export default function App() {
               onClick={() => setActiveTab('packs')}
               className={`${
                 save.specialTokens > 0 ? 'inline-flex' : 'hidden sm:inline-flex'
-              } min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl bg-[#1C162F] border border-fuchsia-400/35 text-fuchsia-300 font-mono tabular-nums text-[11px] sm:text-xs font-bold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer`}
+              } min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl bg-[#1C162F] border border-fuchsia-400/35 text-fuchsia-300 tabular-nums text-[11px] sm:text-xs font-bold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer`}
               title="Special Tokens (Admin-granted currency for Special Pack)"
             >
               <Crown className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" aria-hidden="true" />
@@ -1357,7 +1426,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveTab('binder')}
-              className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl bg-[var(--cf-surface)] border border-sky-400/30 text-sky-300 font-mono tabular-nums text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex min-h-[38px] px-3 rounded-xl bg-[var(--cf-surface)] border border-sky-400/30 text-sky-300 tabular-nums text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               title="Crown Shards for Crafting"
             >
               <Gem className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
@@ -1373,7 +1442,7 @@ export default function App() {
             >
               <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
               {save.mailbox.length > 0 && (
-                <span className="font-mono tabular-nums text-[11px] font-bold text-amber-300">
+                <span className="tabular-nums text-[11px] font-bold text-amber-300">
                   {save.mailbox.length}
                 </span>
               )}
@@ -1507,7 +1576,7 @@ export default function App() {
               Account Temporarily Suspended
             </h1>
             <p className="text-sm text-rose-200">{activeBan?.reason}</p>
-            <p className="text-xs font-mono tabular-nums text-slate-400">
+            <p className="text-xs tabular-nums text-slate-400">
               {activeBan && activeBan.expiresAt > 0
                 ? `Suspension expires: ${new Date(activeBan.expiresAt).toLocaleString()}`
                 : 'Duration: Permanent'}
@@ -1552,6 +1621,7 @@ export default function App() {
                 onNavigate={(tab) => setActiveTab(tab)}
                 onStartTutorial={handleReplayTutorial}
                 onOpenProfile={() => setProfileOpen(true)}
+                onAceFlip={() => markGuideStepDone('flip_ace')}
               />
             )}
 
@@ -1589,6 +1659,7 @@ export default function App() {
                   }));
                 }}
                 onGoToPacks={() => setActiveTab('packs')}
+                onGuideClash={() => markGuideStepDone('play_clash')}
               />
             )}
 
@@ -1622,6 +1693,7 @@ export default function App() {
                 onCraftCard={handleCraftCard}
                 onSalvageExtras={handleSalvageExtras}
                 onUpgradeCard={handleUpgradeCard}
+                onInspectCard={() => markGuideStepDone('visit_binder')}
               />
             )}
 
@@ -1729,7 +1801,11 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('home')}
           className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
-            activeTab === 'home' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'home' && !supportOpen
+              ? 'text-amber-300'
+              : activeGuideTab === 'home'
+                ? 'text-amber-200 bg-amber-500/15 animate-pulse'
+                : 'text-slate-400'
           }`}
         >
           <Home className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -1740,7 +1816,11 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('battle')}
           className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
-            activeTab === 'battle' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'battle' && !supportOpen
+              ? 'text-amber-300'
+              : activeGuideTab === 'battle'
+                ? 'text-amber-200 bg-amber-500/15 animate-pulse'
+                : 'text-slate-400'
           }`}
         >
           <Swords className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -1751,7 +1831,11 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('packs')}
           className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
-            activeTab === 'packs' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'packs' && !supportOpen
+              ? 'text-amber-300'
+              : activeGuideTab === 'packs'
+                ? 'text-amber-200 bg-amber-500/15 animate-pulse'
+                : 'text-slate-400'
           }`}
         >
           <PackageOpen className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -1762,7 +1846,11 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('binder')}
           className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
-            activeTab === 'binder' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'binder' && !supportOpen
+              ? 'text-amber-300'
+              : activeGuideTab === 'binder'
+                ? 'text-amber-200 bg-amber-500/15 animate-pulse'
+                : 'text-slate-400'
           }`}
         >
           <Layers className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -1784,7 +1872,11 @@ export default function App() {
           type="button"
           onClick={() => setActiveTab('quests')}
           className={`flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold cursor-pointer ${
-            activeTab === 'quests' && !supportOpen ? 'text-amber-300' : 'text-slate-400'
+            activeTab === 'quests' && !supportOpen
+              ? 'text-amber-300'
+              : activeGuideTab === 'quests'
+                ? 'text-amber-200 bg-amber-500/15 animate-pulse'
+                : 'text-slate-400'
           }`}
         >
           <Award className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -1851,9 +1943,12 @@ export default function App() {
         open={tutorialOpen && !isBanned && !isMaintenanceBlocked && !adminOpen && !supportOpen && !profileOpen}
         playerName={save.playerName}
         playerUid={save.playerUid}
+        activeTab={activeTab}
         stepIndex={tutorialStep}
+        completedStepIds={completedGuideSteps}
         isReplay={tutorialReplay}
         onStepChange={handleTutorialStepChange}
+        onGoToTab={(tab) => setActiveTab(tab)}
         onSkip={handleTutorialSkip}
         onComplete={handleTutorialComplete}
       />

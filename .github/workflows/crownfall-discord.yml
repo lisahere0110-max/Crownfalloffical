@@ -1,0 +1,76 @@
+name: Crownfall Official Discord Bot
+
+on:
+  schedule:
+    # Auto-updates #game-status every 15 minutes (no separate host needed)
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What should the Crownfall bot do?'
+        required: true
+        default: 'status'
+        type: choice
+        options:
+          - status
+          - panels
+          - announcement
+          - premium
+      channel:
+        description: 'Channel (for announcement action)'
+        required: false
+        default: 'announces'
+        type: choice
+        options:
+          - announces
+          - latestUpdates
+          - changelog
+          - premiumAnnouncements
+      title:
+        description: 'Announcement headline (for announcement action)'
+        required: false
+        type: string
+      version:
+        description: 'Optional version tag, e.g. v1.4 (for announcement action)'
+        required: false
+        type: string
+      message:
+        description: 'Announcement body text (for announcement action)'
+        required: false
+        type: string
+      player_name:
+        description: 'Player display name (for premium action)'
+        required: false
+        type: string
+      player_uid:
+        description: 'Player Crownfall UID (for premium action)'
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  sync-official-discord:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run official Crownfall Discord sync
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          OFFICIAL_DISCORD_GUILD_ID: ${{ secrets.OFFICIAL_DISCORD_GUILD_ID }}
+          CROWNFALL_APP_URL: ${{ vars.CROWNFALL_APP_URL }}
+          ACTION: ${{ github.event.inputs.action || 'status' }}
+          ANNOUNCE_CHANNEL: ${{ github.event.inputs.channel || 'announces' }}
+          ANNOUNCE_TITLE: ${{ github.event.inputs.title || '' }}
+          ANNOUNCE_VERSION: ${{ github.event.inputs.version || '' }}
+          ANNOUNCE_MESSAGE: ${{ github.event.inputs.message || '' }}
+          PLAYER_NAME: ${{ github.event.inputs.player_name || '' }}
+          PLAYER_UID: ${{ github.event.inputs.player_uid || '' }}
+        run: node scripts/discord-official-sync.mjs

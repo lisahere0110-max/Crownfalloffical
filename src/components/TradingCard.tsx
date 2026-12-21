@@ -501,7 +501,7 @@ export const TradingCard: React.FC<TradingCardProps> = ({
                   <div className="shrink-0 flex items-center gap-1">
                     {card.kind === 'Creature' && (
                       <span
-                        className={`font-mono tabular-nums font-bold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] ${
+                        className={`tabular-nums font-bold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] ${
                           isCompact ? 'text-[11px]' : isMedium ? 'text-xs' : 'text-lg'
                         }`}
                       >
@@ -582,7 +582,7 @@ export const TradingCard: React.FC<TradingCardProps> = ({
                               </span>
                             </div>
                             <span
-                              className={`font-mono tabular-nums font-bold text-amber-200 shrink-0 ${
+                              className={`tabular-nums font-bold text-amber-200 shrink-0 ${
                                 isCompact ? 'text-[10px]' : isMedium ? 'text-xs' : 'text-sm'
                               }`}
                             >
@@ -619,7 +619,7 @@ export const TradingCard: React.FC<TradingCardProps> = ({
 
                 {!isCompact && (
                   <div className="mt-1.5 pt-1.5 border-t border-white/15 flex items-center justify-between text-[9.5px] text-slate-400">
-                    <span className="truncate font-mono tabular-nums">
+                    <span className="truncate tabular-nums">
                       {card.collectorNumber} · {theme.code} · {card.element}
                     </span>
                     <span className={`font-semibold shrink-0 ${theme.accentText}`}>
@@ -649,11 +649,11 @@ export const TradingCard: React.FC<TradingCardProps> = ({
               <div className="relative z-10 flex items-center justify-between text-[10px] text-amber-200/80">
                 <span
                   style={{ fontFamily: 'var(--font-display)' }}
-                  className="font-bold tracking-wider"
+                  className="font-bold tracking-tight"
                 >
                   CROWNFALL
                 </span>
-                <span className="font-mono tabular-nums">{card.collectorNumber}</span>
+                <span className="tabular-nums">{card.collectorNumber}</span>
               </div>
 
               <div className="relative z-10 my-auto flex flex-col items-center text-center">

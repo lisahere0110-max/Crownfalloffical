@@ -164,7 +164,7 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
 
                   {/* Attachments */}
                   {hasRewards && (
-                    <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums pt-2 border-t border-[var(--cf-border)]">
+                    <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums pt-2 border-t border-[var(--cf-border)]">
                       {hasPremium && (
                         <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold font-sans">
                           <Crown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
@@ -198,7 +198,7 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
                               </p>
                             </div>
                           </div>
-                          <span className="text-xs font-mono font-bold text-amber-300 shrink-0 inline-flex items-center gap-1">
+                          <span className="text-xs tabular-nums font-bold text-amber-300 shrink-0 inline-flex items-center gap-1">
                             <Sparkles className="w-3 h-3" aria-hidden="true" />×{qty}
                           </span>
                         </div>
